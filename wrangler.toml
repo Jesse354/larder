@@ -1,0 +1,9 @@
+name = "larder"
+main = "workers/tax-lookup/src/index.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+XAI_MODEL = "grok-4-fast-non-reasoning"
+
+[previews.vars]
+XAI_MODEL = "grok-4-fast-non-reasoning"
