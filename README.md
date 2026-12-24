@@ -1,1 +1,58 @@
-# larder
+# Larder
+
+**Plan the week. Check the pantry. Know your cart total before you hit the register.**
+
+Larder is a mobile-first, offline-first meal planning, pantry check, and live grocery cart tracker built as a lightweight Progressive Web App (PWA) designed to work cleanly in grocery stores with weak or zero cell signal—and structured to wrap cleanly with Capacitor for future Google Play and iOS releases.
+
+---
+
+## Core Features
+
+1. **Recipes & Weekly Meal Planner**
+   - Save recipes with structured ingredients (quantity, unit, and grocery category).
+   - Assign meals across the week and export standard `.ics` calendar invites so you can share the dinner plan with your partner or household calendar in one tap.
+
+2. **Smart Pantry Check**
+   - Track what's already on hand in your kitchen.
+   - Planning meals aggregates every required ingredient, compares it against your pantry stock, and sends **only what's missing** to your shopping list.
+
+3. **Shopping List & Live Cart Tracker (with Sales Tax)**
+   - Check off items as you toss them into the cart and enter prices on the fly.
+   - Keeps a live running subtotal, estimated sales tax, and out-the-door total—no register surprises.
+   - Enter your local tax rate (or ZIP/label) once in Settings, toggle taxable categories (for example, Idaho's flat 6% including groceries vs. states with grocery exemptions), and get a gentle yearly reminder to double-check your rate. Zero background location tracking.
+
+4. **Offline-First PWA**
+   - All recipes, pantry items, meal plans, and cart totals persist locally (`localStorage` / IndexedDB) with a service worker and PWA manifest for instant loading and Add-to-Home-Screen support.
+
+---
+
+## Project Structure
+
+```text
+/workspace/larder/
+├── index.html                      # App shell & PWA entry point
+├── manifest.webmanifest            # PWA metadata & install config
+├── sw.js                           # Offline-first service worker
+├── src/                            # App state, routing, diff engine, cart & .ics export
+├── styles/                         # Mobile-first kitchen/pantry CSS design system
+├── icons/                          # PWA & UI icon assets
+├── docs/
+│   ├── microcopy.json              # Onboarding, empty states, reminders & UI strings
+│   └── google_play_and_freemium.md # Play Store listing & respectful freemium/ad notes
+└── README.md
+```
+
+## Running Locally
+
+Serve the folder with any static HTTP server (needed for Service Worker registration and PWA install testing):
+
+```bash
+cd /workspace/larder
+python3 -m http.server 8080
+```
+
+Then open `http://localhost:8080` in your browser (or on your phone over local Wi-Fi).
+
+## Packaging for Mobile (Future Roadmap)
+
+Larder uses zero heavy runtime dependencies so it can be wrapped directly with **Capacitor** (`@capacitor/core`, `@capacitor/android`, `@capacitor/ios`) for Google Play and App Store distribution without rewriting core screens or offline storage.

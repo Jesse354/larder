@@ -1,0 +1,96 @@
+{
+  "version": "0.1.0",
+  "owner": "Cortana",
+  "brand": {
+    "name": "Larder",
+    "tagline": "Plan the week. Check the pantry. Know your total before checkout."
+  },
+  "onboarding": {
+    "title": "Welcome to Larder",
+    "subtitle": "Meal planning, pantry checks, and live cart math—built to work offline in the grocery aisle.",
+    "steps": [
+      {
+        "id": "plan",
+        "title": "Plan your week",
+        "body": "Drop recipes onto the week and export a calendar invite whenever you want to sync dinner plans."
+      },
+      {
+        "id": "pantry",
+        "title": "Skip what you already have",
+        "body": "Larder checks your pantry first and only sends missing ingredients to your shopping list."
+      },
+      {
+        "id": "cart",
+        "title": "Track your real cart total",
+        "body": "Tap items into your cart with prices to see your running subtotal plus local sales tax—no surprises at checkout."
+      }
+    ],
+    "taxQuickSetup": {
+      "label": "Local sales tax rate (%)",
+      "placeholder": "6.0",
+      "helper": "Enter your local rate once (e.g., 6% for Idaho including groceries). Larder never tracks your GPS location—we'll just remind you once a year to verify it."
+    },
+    "primaryCta": "Start with Larder",
+    "skipCta": "Skip for now"
+  },
+  "emptyStates": {
+    "recipes": {
+      "title": "Your recipe box is empty",
+      "body": "Add a go-to dinner with its ingredients, or load the starter recipes to try Larder right away.",
+      "primaryCta": "Add a Recipe",
+      "secondaryCta": "Load Starter Recipes"
+    },
+    "mealPlan": {
+      "title": "Nothing on the menu yet",
+      "body": "Pick a few recipes for the week to build your pantry check and shopping list automatically.",
+      "primaryCta": "Plan a Meal"
+    },
+    "pantry": {
+      "title": "Pantry check is clear",
+      "body": "Add staples you already have on hand so Larder stops putting them on your shopping list.",
+      "primaryCta": "Add Pantry Item"
+    },
+    "shoppingList": {
+      "title": "Your shopping list is empty",
+      "body": "Sync missing ingredients from this week's meal plan, or add items manually before you head out.",
+      "primaryCta": "Sync from Meal Plan",
+      "secondaryCta": "Add Item"
+    },
+    "cartEmpty": {
+      "title": "Cart is empty",
+      "body": "Check off items as you grab them and enter prices to keep a live total with sales tax."
+    }
+  },
+  "actions": {
+    "syncToShopping": "Send missing items to list",
+    "syncToast": "Added {count} missing item(s) to your shopping list.",
+    "syncNothingMissing": "You already have everything on hand for this week's meals.",
+    "exportIcs": "Export Week (.ics)",
+    "exportIcsToast": "Calendar invite downloaded—ready to share or import.",
+    "clearCart": "Finish Trip & Clear Cart",
+    "clearCartConfirm": "Clear checked items and move bought staples into your pantry?"
+  },
+  "settings": {
+    "taxSectionTitle": "Sales Tax & Categories",
+    "taxSectionNote": "Set once—no GPS or location tracking. Toggle which categories are taxed where you shop.",
+    "zipLabel": "ZIP or Region Label (optional)",
+    "zipPlaceholder": "e.g. 83201 (Idaho)",
+    "rateLabel": "Sales Tax Rate (%)",
+    "categoryTogglesLabel": "Taxable Categories",
+    "yearlyReminderBanner": {
+      "title": "Time for your yearly tax-rate check",
+      "body": "It's been a year since you verified your {rate}% sales tax rate. Still accurate?",
+      "confirmCta": "Looks Good",
+      "editCta": "Update Rate"
+    },
+    "offlineStatus": {
+      "offline": "Offline mode—all changes are saved on this device.",
+      "online": "Saved locally on this device."
+    }
+  },
+  "proPlaceholder": {
+    "badge": "Larder Pro",
+    "cta": "Remove Ads (One-Time Upgrade)",
+    "note": "Keep Larder fast, private, and ad-free forever."
+  }
+}

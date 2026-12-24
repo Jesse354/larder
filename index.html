@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#2E4A3B" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="description" content="Larder — Offline-first meal planner, pantry checker, and live grocery cart tracker." />
+  <title>Larder</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/favicon.svg" />
+  <link rel="stylesheet" href="./styles/tokens.css" />
+  <link rel="stylesheet" href="./styles/components.css" />
+  <link rel="stylesheet" href="./styles/app.css" />
+</head>
+<body>
+  <header class="topbar">
+    <h1>Larder</h1>
+    <span id="offline-status" class="status-pill">Offline-Ready</span>
+  </header>
+
+  <main id="app-view" aria-live="polite"></main>
+
+  <nav class="bottom-nav" aria-label="Primary Navigation">
+    <button class="nav-btn active" data-tab="plan"><span class="nav-icon"></span><span>Plan</span></button>
+    <button class="nav-btn" data-tab="recipes"><span class="nav-icon"></span><span>Recipes</span></button>
+    <button class="nav-btn" data-tab="pantry"><span class="nav-icon"></span><span>Pantry</span></button>
+    <button class="nav-btn" data-tab="shop"><span class="nav-icon"></span><span>Shop</span></button>
+    <button class="nav-btn" data-tab="settings"><span class="nav-icon"></span><span>Settings</span></button>
+  </nav>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
