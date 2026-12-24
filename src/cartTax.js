@@ -97,6 +97,27 @@ export function formatPriceInput(rawPrice) {
   return formatCents(cents);
 }
 
+/** Parse a shopper-typed quantity. Whole numbers and decimals are allowed. */
+export function sanitizeShoppingQty(raw, fallback = 1) {
+  if (raw === "" || raw === null || raw === undefined) return fallback;
+  const n = Number(String(raw).trim());
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.round(n * 1000) / 1000;
+}
+
+export function formatShoppingQty(qty) {
+  return String(sanitizeShoppingQty(qty, 1));
+}
+
+export function applyShoppingItemQuantity(item, raw, fallback = 1) {
+  if (!item) return fallback;
+  const qty = sanitizeShoppingQty(raw, fallback);
+  item.qty = qty;
+  item.quantity = qty;
+  item.cartQty = qty;
+  return qty;
+}
+
 export function formatCents(cents) {
   const safe = Number.isFinite(cents) ? cents : 0;
   const sign = safe < 0 ? "-" : "";
@@ -182,14 +203,15 @@ export function createShoppingItem({
   inCart = false,
   unitPrice = null,
   priceMode = "total",
-  cartQty = 1,
+  cartQty = null,
   taxableOverride = null
 }) {
+  const safeQty = sanitizeShoppingQty(qty, 1);
   return {
     id: id || `shop_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     name: String(name || "").trim(),
-    qty: Number(qty) > 0 ? Number(qty) : 1,
-    quantity: Number(qty) > 0 ? Number(qty) : 1,
+    qty: safeQty,
+    quantity: safeQty,
     unit: String(unit || "").trim(),
     category: normalizeCategory(category),
     source,
@@ -197,7 +219,7 @@ export function createShoppingItem({
     inCart: Boolean(inCart),
     unitPrice: unitPrice === "" ? null : unitPrice,
     priceMode,
-    cartQty: Number(cartQty) > 0 ? Number(cartQty) : 1,
+    cartQty: sanitizeShoppingQty(cartQty, safeQty),
     taxableOverride: typeof taxableOverride === "boolean" ? taxableOverride : null,
     checkedAt: inCart ? new Date().toISOString() : null
   };
@@ -307,13 +329,13 @@ export function finishShoppingTrip(shoppingItems = [], pantryItems = [], { moveT
     if (existing) {
       existing.inStock = true;
       if (!existing.alwaysOnHand) {
-        existing.qty = (Number(existing.qty) || 0) + (Number(bought.qty) || 1);
+        existing.qty = (Number(existing.qty) || 0) + sanitizeShoppingQty(bought.quantity ?? bought.qty, 1);
       }
     } else {
       const added = {
         id: `pantry_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         name: bought.name,
-        qty: Number(bought.qty) || 1,
+        qty: sanitizeShoppingQty(bought.quantity ?? bought.qty, 1),
         unit: bought.unit || "count",
         category: normalizeCategory(bought.category),
         inStock: true,
