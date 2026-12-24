@@ -109,6 +109,10 @@ function openSheet(html) {
   ensureUi();
   const body = sheetEl.querySelector('#location-tax-body');
   if (body) body.innerHTML = html;
+  if (toastEl) {
+    toastEl.hidden = true;
+    clearTimeout(toastTimer);
+  }
   sheetEl.hidden = false;
 }
 
