@@ -1,0 +1,74 @@
+:root {
+  /* Warm Kitchen & Pantry Palette */
+  --bg: #FAF6F0;
+  --bg-elevated: #FFFFFF;
+  --bg-subtle: #F2EBE0;
+  --bg-inset: #EAE1D3;
+
+  --ink: #241D17;
+  --ink-muted: #6B5E52;
+  --ink-subtle: #9A8D80;
+
+  --accent: #C85A32;        /* Terracotta */
+  --accent-hover: #B04A24;
+  --accent-soft: #FAE8E0;
+
+  --sage: #3D6B4F;          /* In-pantry / Checked */
+  --sage-soft: #E4F0E8;
+
+  --amber: #C98A1C;         /* Low-stock / Reminder */
+  --amber-soft: #FDF3DC;
+
+  --danger: #B83A3A;
+  --danger-soft: #FBE6E6;
+
+  --border: #E5DBCC;
+  --border-strong: #D4C6B2;
+
+  /* Typography */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Radii & Shadows */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+
+  --shadow-sm: 0 1px 2px rgba(36, 29, 23, 0.06);
+  --shadow-md: 0 6px 20px rgba(36, 29, 23, 0.08);
+  --shadow-nav: 0 -4px 16px rgba(36, 29, 23, 0.06);
+
+  /* Layout & Touch Targets */
+  --tap-min: 44px;
+  --nav-height: 66px;
+  --header-height: 58px;
+  --max-width: 560px;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: env(safe-area-inset-top, 0px);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"],
+  :root[data-theme="dark"] {
+    --bg: #181411;
+    --bg-elevated: #231E19;
+    --bg-subtle: #2C251F;
+    --bg-inset: #362E27;
+    --ink: #F5EFE7;
+    --ink-muted: #B8AA9B;
+    --ink-subtle: #887A6D;
+    --accent: #E0724A;
+    --accent-hover: #EB845E;
+    --accent-soft: #3D231A;
+    --sage: #5EA177;
+    --sage-soft: #1D3326;
+    --amber: #E4A83B;
+    --amber-soft: #3A2E14;
+    --danger: #E06060;
+    --danger-soft: #3D1C1C;
+    --border: #383028;
+    --border-strong: #4C4137;
+  }
+}
