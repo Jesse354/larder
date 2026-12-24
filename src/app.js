@@ -12,7 +12,9 @@ import {
   calculateCartTotals,
   formatCents,
   formatPriceInput,
-  parsePriceInput,
+  formatShoppingQty,
+  sanitizeShoppingQty,
+  applyShoppingItemQuantity,
   createShoppingItem,
   mergeMissingIntoShoppingList,
   groupShoppingListByCategory,
@@ -25,6 +27,16 @@ import {
   startLocationTaxCheck,
   renderSavedLocationSummary
 } from './locationTax.js';
+import {
+  applyCurrencyKey,
+  applyCurrencyPaste,
+  currencyCaretIndex,
+  currencyDisplay,
+  currencyStateToPrice,
+  focusCurrencyState,
+  formatCurrencyFromState,
+  reconcileCurrencyInput
+} from './currencyInput.js';
 
 const DAYS = [
   ['mon', 'Monday'],
@@ -43,6 +55,10 @@ let suggestFilter = 'all'; // 'all' | 'ready' | 'missing12'
 let suggestDay = 'first-open'; // 'first-open' or a DAYS key
 let suggestNotice = '';
 const SUGGEST_TOP_N = 5;
+let shopAddDraft = { qty: '1', name: '', category: '' };
+let livePriceEdit = null;
+let liveQtyEdit = null;
+let shopRenderLock = false;
 
 /** Day "Add to Plan" targets: the chosen day, or the first day with no meals (else Monday). */
 function resolveSuggestDay(state) {
@@ -413,29 +429,52 @@ function renderShop(state) {
   const ratePct = Number(state.settings.taxRatePercent ?? 6).toFixed(2).replace(/\.00$/, '');
 
   const groupCards = groups.map((g) => {
-    const rows = g.items.map((item) => `
-      <div class="list-item">
-        <label style="display:flex;align-items:center;gap:8px;margin:0;color:var(--ink);flex:1">
+    const rows = g.items.map((item) => {
+      const qtyValue = liveQtyEdit && liveQtyEdit.id === item.id
+        ? liveQtyEdit.value
+        : formatShoppingQty(item.quantity ?? item.qty);
+      const priceValue = livePriceEdit && livePriceEdit.id === item.id
+        ? currencyDisplay(livePriceEdit.state, { focused: true })
+        : formatPriceInput(item.unitPrice);
+      return `
+      <div class="list-item shop-row">
+        <label class="shop-item-main">
           <input type="checkbox" style="width:auto" data-action="toggle-cart" data-id="${esc(item.id)}" ${item.inCart ? 'checked' : ''}/>
-          <span style="${item.inCart ? 'text-decoration:line-through;opacity:.7' : ''}">
-            ${esc(item.quantity ?? item.qty)} ${esc(item.unit)} ${esc(item.name)}
+          <span class="shop-item-label" style="${item.inCart ? 'text-decoration:line-through;opacity:.7' : ''}">
+            <span class="shop-item-name">${esc(item.name)}</span>
+            ${item.unit ? `<span class="shop-item-unit">${esc(item.unit)}</span>` : ''}
           </span>
         </label>
-        <input
-          type="text"
-          inputmode="decimal"
-          autocomplete="off"
-          enterkeyhint="done"
-          placeholder="$0.00"
-          value="${esc(formatPriceInput(item.unitPrice))}"
-          data-action="price-cart"
-          data-id="${esc(item.id)}"
-          aria-label="Item price"
-          style="width:96px;padding:6px 8px;text-align:right"
-        />
-        <button class="btn ghost sm" data-action="delete-shop" data-id="${esc(item.id)}">×</button>
+        <div class="shop-item-controls">
+          <input
+            class="qty-input"
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
+            enterkeyhint="done"
+            value="${esc(qtyValue)}"
+            data-action="qty-cart"
+            data-id="${esc(item.id)}"
+            aria-label="Quantity for ${esc(item.name)}"
+          />
+          <input
+            class="price-input"
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
+            enterkeyhint="done"
+            placeholder="$0.00"
+            value="${esc(priceValue)}"
+            data-action="price-cart"
+            data-price-input="1"
+            data-id="${esc(item.id)}"
+            aria-label="Price for ${esc(item.name)}"
+          />
+          <button class="btn ghost sm" data-action="delete-shop" data-id="${esc(item.id)}">×</button>
+        </div>
       </div>
-    `).join('');
+    `;
+    }).join('');
 
     return `<div class="card"><h3>${esc(g.label)}</h3>${rows}</div>`;
   }).join('') || `<div class="card empty-state">
@@ -443,7 +482,7 @@ function renderShop(state) {
       <p>Sync missing ingredients from this week's meal plan, or add items manually before you head out.</p>
     </div>`;
 
-  const catOpts = AISLE_CATEGORIES.map((c) => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('');
+  const catOpts = AISLE_CATEGORIES.map((c) => `<option value="${esc(c.id)}" ${shopAddDraft.category === c.id ? 'selected' : ''}>${esc(c.label)}</option>`).join('');
 
   return `
     ${reminderDue ? `<div class="reminder-banner">Yearly reminder: verify your local sales tax rate in Settings. <button class="btn ghost sm" data-action="mark-tax-verified" style="margin-left:8px">Verified</button></div>` : ''}
@@ -461,9 +500,10 @@ function renderShop(state) {
       ${totals.inCartCount > 0 ? `<div style="margin-top:10px"><button class="btn accent sm" data-action="finish-trip">Finish Trip &amp; Move Bought to Pantry</button></div>` : ''}
     </div>
     <div class="card">
-      <div class="row">
-        <input id="shop-name" placeholder="Add manual item (e.g., Paper towels)" style="flex:1"/>
-        <select id="shop-cat" style="width:128px">${catOpts}</select>
+      <div class="row shop-add-row">
+        <input id="shop-qty" class="qty-input" type="text" inputmode="decimal" autocomplete="off" value="${esc(shopAddDraft.qty || '1')}" aria-label="Quantity"/>
+        <input id="shop-name" placeholder="Add manual item (e.g., Paper towels)" value="${esc(shopAddDraft.name)}" style="flex:1"/>
+        <select id="shop-cat" aria-label="Aisle category">${catOpts}</select>
         <button class="btn sm" data-action="add-shop">Add</button>
       </div>
     </div>
@@ -512,31 +552,95 @@ function renderSettings(state) {
   `;
 }
 
-function focusedPriceDraft() {
-  const el = document.activeElement;
-  if (!el || el.dataset?.action !== 'price-cart' || !el.dataset.id) return null;
-  return {
-    id: el.dataset.id,
-    value: el.value,
-    start: el.selectionStart,
-    end: el.selectionEnd
-  };
+function isPriceInput(el) {
+  return Boolean(el && el.dataset && el.dataset.priceInput === '1');
 }
 
-function restoreFocusedPriceDraft(draft) {
-  if (!draft) return;
-  const input = document.querySelector(`[data-action="price-cart"][data-id="${CSS.escape(draft.id)}"]`);
-  if (!input) return;
-  input.value = draft.value;
-  input.focus();
+function captureShopAddDraft() {
+  const qty = document.getElementById('shop-qty');
+  const name = document.getElementById('shop-name');
+  const cat = document.getElementById('shop-cat');
+  if (qty) shopAddDraft.qty = qty.value;
+  if (name) shopAddDraft.name = name.value;
+  if (cat) shopAddDraft.category = cat.value;
+}
+
+function focusedShopFieldDraft() {
+  const el = document.activeElement;
+  if (!el) return null;
+  if (isPriceInput(el) && el.dataset.id) {
+    return { kind: 'price', id: el.dataset.id };
+  }
+  if (el.dataset && el.dataset.action === 'qty-cart' && el.dataset.id) {
+    return {
+      kind: 'qty',
+      id: el.dataset.id,
+      value: el.value,
+      start: el.selectionStart,
+      end: el.selectionEnd
+    };
+  }
+  if (el.id === 'shop-qty' || el.id === 'shop-name' || el.id === 'shop-cat') {
+    return {
+      kind: 'add',
+      id: el.id,
+      start: el.selectionStart,
+      end: el.selectionEnd
+    };
+  }
+  return null;
+}
+
+function paintCurrencyInput(el, state, { focused = false } = {}) {
+  if (!el || !state) return;
+  el.value = currencyDisplay(state, { focused });
+  if (!focused) return;
+  const caret = currencyCaretIndex(state);
   try {
-    if (draft.start != null && draft.end != null) input.setSelectionRange(draft.start, draft.end);
+    el.setSelectionRange(caret, caret);
   } catch (_) {}
 }
 
-function applyCartPrice(el, { commit = false } = {}) {
-  const parsed = parsePriceInput(el.value);
-  if (commit) el.value = formatPriceInput(parsed);
+function restoreFocusedShopField(draft) {
+  if (!draft) return;
+  if (draft.kind === 'price') {
+    const input = document.querySelector(`[data-action="price-cart"][data-id="${CSS.escape(draft.id)}"]`);
+    if (!input || !livePriceEdit || livePriceEdit.id !== draft.id) return;
+    paintCurrencyInput(input, livePriceEdit.state, { focused: true });
+    input.focus();
+    paintCurrencyInput(input, livePriceEdit.state, { focused: true });
+    return;
+  }
+  if (draft.kind === 'qty') {
+    const input = document.querySelector(`[data-action="qty-cart"][data-id="${CSS.escape(draft.id)}"]`);
+    if (!input) return;
+    input.value = draft.value;
+    input.focus();
+    try {
+      if (draft.start != null && draft.end != null) input.setSelectionRange(draft.start, draft.end);
+    } catch (_) {}
+    return;
+  }
+  if (draft.kind === 'add') {
+    const input = document.getElementById(draft.id);
+    if (!input) return;
+    input.focus();
+    try {
+      if (draft.start != null && draft.end != null && input.setSelectionRange) {
+        input.setSelectionRange(draft.start, draft.end);
+      }
+    } catch (_) {}
+  }
+}
+
+function applyCartPriceFromState(el, state, { commit = false } = {}) {
+  const parsed = currencyStateToPrice(state);
+  if (commit) {
+    livePriceEdit = null;
+    el.value = parsed === null ? '' : formatCurrencyFromState(state);
+  } else {
+    livePriceEdit = { id: el.dataset.id, state };
+  }
   LarderStore.update((s) => {
     const item = s.shoppingList.find((i) => i.id === el.dataset.id);
     if (!item) return;
@@ -545,11 +649,103 @@ function applyCartPrice(el, { commit = false } = {}) {
   });
 }
 
+function beginPriceEdit(el) {
+  if (livePriceEdit && livePriceEdit.id === el.dataset.id) {
+    paintCurrencyInput(el, livePriceEdit.state, { focused: true });
+    return;
+  }
+  const item = LarderStore.getState().shoppingList.find((i) => i.id === el.dataset.id);
+  const raw = item && item.unitPrice != null ? item.unitPrice : '';
+  const state = focusCurrencyState(raw);
+  livePriceEdit = { id: el.dataset.id, state };
+  paintCurrencyInput(el, state, { focused: true });
+}
+
+function commitPriceEdit(el) {
+  const state = (livePriceEdit && livePriceEdit.id === el.dataset.id)
+    ? livePriceEdit.state
+    : focusCurrencyState(el.value);
+  applyCartPriceFromState(el, state, { commit: true });
+}
+
+function handlePriceBeforeInput(e) {
+  const el = e.target;
+  if (!isPriceInput(el)) return;
+  const type = e.inputType || '';
+  let state = (livePriceEdit && livePriceEdit.id === el.dataset.id)
+    ? livePriceEdit.state
+    : focusCurrencyState(el.value);
+
+  const selectedAll = el.selectionStart === 0 && el.selectionEnd === String(el.value || '').length && el.value;
+
+  if (type === 'insertText' || type === 'insertCompositionText') {
+    e.preventDefault();
+    if (selectedAll) state = focusCurrencyState('');
+    for (const ch of String(e.data || '')) {
+      if (ch === '$' || ch === ' ' || ch === ',') {
+        if (ch === ',') state = applyCurrencyKey(state, '.');
+        continue;
+      }
+      state = applyCurrencyKey(state, ch);
+    }
+  } else if (type === 'insertFromPaste' || type === 'insertFromDrop' || type === 'insertReplacementText') {
+    e.preventDefault();
+    state = applyCurrencyPaste(state, e.data || '');
+  } else if (type === 'deleteContentBackward' || type === 'deleteWordBackward' || type === 'deleteSoftLineBackward' || type === 'deleteHardLineBackward') {
+    e.preventDefault();
+    state = selectedAll ? applyCurrencyKey(state, 'Clear') : applyCurrencyKey(state, 'Backspace');
+  } else if (type === 'deleteContentForward' || type === 'deleteWordForward') {
+    e.preventDefault();
+    state = selectedAll ? applyCurrencyKey(state, 'Clear') : applyCurrencyKey(state, 'Delete');
+  } else if (type === 'deleteByCut' || type === 'deleteContent' || type === 'deleteEntireSoftLine') {
+    e.preventDefault();
+    state = applyCurrencyKey(state, 'Clear');
+  } else {
+    return;
+  }
+
+  el.dataset.currencyHandled = '1';
+  livePriceEdit = { id: el.dataset.id, state };
+  paintCurrencyInput(el, state, { focused: true });
+  applyCartPriceFromState(el, state);
+}
+
+function handlePriceInputFallback(el) {
+  if (el.dataset.currencyHandled === '1') {
+    delete el.dataset.currencyHandled;
+    return;
+  }
+  const prev = (livePriceEdit && livePriceEdit.id === el.dataset.id)
+    ? livePriceEdit.state
+    : focusCurrencyState('');
+  const state = reconcileCurrencyInput(prev, el.value);
+  livePriceEdit = { id: el.dataset.id, state };
+  paintCurrencyInput(el, state, { focused: true });
+  applyCartPriceFromState(el, state);
+}
+
+function applyCartQty(el, { commit = false } = {}) {
+  const raw = el.value;
+  if (!commit) {
+    liveQtyEdit = { id: el.dataset.id, value: raw };
+    return;
+  }
+  liveQtyEdit = null;
+  const qty = sanitizeShoppingQty(raw, 1);
+  el.value = formatShoppingQty(qty);
+  LarderStore.update((s) => {
+    const item = s.shoppingList.find((i) => i.id === el.dataset.id);
+    if (item) applyShoppingItemQuantity(item, qty, 1);
+  });
+}
+
 function render() {
   const view = document.getElementById('app-view');
   if (!view) return;
   const state = LarderStore.getState();
-  const priceDraft = focusedPriceDraft();
+  shopRenderLock = true;
+  if (currentTab === 'shop') captureShopAddDraft();
+  const fieldDraft = focusedShopFieldDraft();
 
   document.querySelectorAll('.nav-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === currentTab);
@@ -561,7 +757,8 @@ function render() {
   else if (currentTab === 'shop') view.innerHTML = renderShop(state);
   else if (currentTab === 'settings') view.innerHTML = renderSettings(state);
 
-  restoreFocusedPriceDraft(priceDraft);
+  restoreFocusedShopField(fieldDraft);
+  shopRenderLock = false;
 }
 
 function appUrl() {
@@ -823,11 +1020,18 @@ function handleClick(e) {
       s.pantry = s.pantry.filter((p) => p.id !== btn.dataset.id);
     });
   } else if (action === 'add-shop') {
-    const name = (document.getElementById('shop-name').value || '').trim();
-    const category = document.getElementById('shop-cat').value || 'other';
+    captureShopAddDraft();
+    const name = (shopAddDraft.name || '').trim();
+    const category = shopAddDraft.category || document.getElementById('shop-cat')?.value || 'other';
+    const qty = sanitizeShoppingQty(shopAddDraft.qty, 1);
     if (!name) return;
+    shopAddDraft = { qty: '1', name: '', category };
+    const nameEl = document.getElementById('shop-name');
+    const qtyEl = document.getElementById('shop-qty');
+    if (nameEl) nameEl.value = '';
+    if (qtyEl) qtyEl.value = '1';
     LarderStore.update((s) => {
-      s.shoppingList.push(createShoppingItem({ name, qty: 1, unit: 'each', category, source: 'manual' }));
+      s.shoppingList.push(createShoppingItem({ name, qty, unit: 'each', category, source: 'manual' }));
     });
   } else if (action === 'delete-shop') {
     LarderStore.update((s) => {
@@ -880,6 +1084,7 @@ function handleClick(e) {
 
 function handleChange(e) {
   const el = e.target;
+  if (shopRenderLock || (el && el.isConnected === false)) return;
   const action = el.dataset && el.dataset.action;
   if (!action) return;
 
@@ -912,14 +1117,50 @@ function handleChange(e) {
       if (item) item.inCart = el.checked;
     });
   } else if (action === 'price-cart') {
-    applyCartPrice(el, { commit: true });
+    commitPriceEdit(el);
+  } else if (action === 'qty-cart') {
+    applyCartQty(el, { commit: true });
   }
 }
 
 function handleInput(e) {
   const el = e.target;
-  if (el && el.dataset && el.dataset.action === 'price-cart') {
-    applyCartPrice(el);
+  if (!el) return;
+  if (el.id === 'shop-qty' || el.id === 'shop-name' || el.id === 'shop-cat') {
+    captureShopAddDraft();
+    return;
+  }
+  if (isPriceInput(el)) {
+    handlePriceInputFallback(el);
+    return;
+  }
+  if (el.dataset && el.dataset.action === 'qty-cart') {
+    applyCartQty(el);
+  }
+}
+
+function handleFocusIn(e) {
+  const el = e.target;
+  if (isPriceInput(el)) beginPriceEdit(el);
+}
+
+function handleFocusOut(e) {
+  const el = e.target;
+  if (shopRenderLock || (el && el.isConnected === false)) return;
+  if (isPriceInput(el)) commitPriceEdit(el);
+  else if (el && el.dataset && el.dataset.action === 'qty-cart') applyCartQty(el, { commit: true });
+}
+
+function handleShopKeyDown(e) {
+  const el = e.target;
+  if (!el) return;
+  if (e.key === 'Enter' && (isPriceInput(el) || (el.dataset && el.dataset.action === 'qty-cart') || el.id === 'shop-qty' || el.id === 'shop-name')) {
+    e.preventDefault();
+    el.blur();
+    if (el.id === 'shop-name' || el.id === 'shop-qty') {
+      const addBtn = document.querySelector('[data-action="add-shop"]');
+      if (addBtn && el.id === 'shop-name') addBtn.click();
+    }
   }
 }
 
@@ -941,6 +1182,10 @@ function bootstrap() {
   view.addEventListener('click', handleClick);
   view.addEventListener('change', handleChange);
   view.addEventListener('input', handleInput);
+  view.addEventListener('focusin', handleFocusIn);
+  view.addEventListener('focusout', handleFocusOut);
+  view.addEventListener('beforeinput', handlePriceBeforeInput);
+  view.addEventListener('keydown', handleShopKeyDown);
 
   fillInviteIcons();
   const sheet = inviteSheetEl();

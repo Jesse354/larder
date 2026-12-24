@@ -1,0 +1,8 @@
+{
+  "name": "larder",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node tests/shopping-list-smoke.mjs"
+  }
+}
