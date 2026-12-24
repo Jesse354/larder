@@ -39,8 +39,7 @@ export function createDefaultState() {
       isPro: false,
       savedLocation: null,
       locationPermissionAsked: false,
-      locationOptOut: false,
-      taxLookupEndpoint: ''
+      locationOptOut: false
     }
   };
 }
@@ -108,8 +107,8 @@ export function normalizeState(st) {
   if (typeof st.settings.locationOptOut !== 'boolean') {
     st.settings.locationOptOut = false;
   }
-  if (typeof st.settings.taxLookupEndpoint !== 'string') {
-    st.settings.taxLookupEndpoint = '';
+  if ('taxLookupEndpoint' in st.settings) {
+    delete st.settings.taxLookupEndpoint;
   }
   // Recipes saved before isStarter existed: built-in ids are starters, everything else is the user's own.
   for (const r of st.recipes) {

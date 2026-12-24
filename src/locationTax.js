@@ -7,6 +7,7 @@ const GEO_TIMEOUT_MS = 8000;
 const GROCERY_AISLES = ['produce', 'dairy', 'meat', 'pantry', 'frozen', 'bakery'];
 const ALWAYS_TAXABLE_AISLES = ['household', 'other'];
 const LOCATION_CHANGED_PROMPT = 'It looks like your location has changed. Would you like to update your location?';
+const TAX_LOOKUP_ENDPOINT = 'https://larder.curtis-jesse22.workers.dev/tax-rate';
 
 let sheetEl = null;
 let toastEl = null;
@@ -181,27 +182,12 @@ function showBusy(message) {
   `);
 }
 
-function showMissingWorker(loc) {
-  pendingLocation = loc;
-  openSheet(`
-    <h2 id="location-tax-title">Tax lookup not configured</h2>
-    <p>Saved <strong>${esc(locationLabel(loc))}</strong>. The xAI Grok tax worker URL hasn't been added in Settings yet, so Larder cannot look up the rate automatically.</p>
-    <p class="muted">Paste your deployed Cloudflare Worker URL in Settings, or enter your sales tax rate manually.</p>
-    <label for="location-manual-rate">Sales Tax Rate (%)</label>
-    <input id="location-manual-rate" type="number" inputmode="decimal" step="0.01" min="0" max="25" value="${esc(Number(LarderStore.getState().settings.taxRatePercent ?? 6).toFixed(2))}"/>
-    ${actionButtons([
-      { action: 'save-manual-rate', label: 'Save Rate', accent: true },
-      { action: 'keep-manual-rate', label: 'Keep Current Rate', ghost: true }
-    ])}
-  `);
-}
-
 function showLookupError(message, loc) {
   pendingLocation = loc;
   openSheet(`
     <h2 id="location-tax-title">Could not look up tax rate</h2>
     <p>${esc(message)}</p>
-    <p class="muted">You can enter the city again or set the rate manually in Settings.</p>
+    <p class="muted">You can enter the city again, or set the sales tax rate manually in Settings.</p>
     ${actionButtons([
       { action: 'enter-city', label: 'Enter City Manually', accent: true },
       { action: 'cancel-city', label: 'Close', ghost: true }
@@ -269,23 +255,21 @@ async function detectLocationFromGps({ silent } = {}) {
 }
 
 async function lookupTaxRate(loc) {
-  const endpoint = String(LarderStore.getState().settings.taxLookupEndpoint || '').trim();
-  if (!endpoint) {
-    saveConfirmedLocation(loc);
-    showMissingWorker(loc);
-    return { skipped: true };
-  }
-
   showBusy(`Looking up the sales tax rate for ${locationLabel(loc)}…`);
-  const resp = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      city: loc.city,
-      state: loc.state,
-      postalCode: loc.postalCode || ''
-    })
-  });
+  let resp;
+  try {
+    resp = await fetch(TAX_LOOKUP_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        city: loc.city,
+        state: loc.state,
+        postalCode: loc.postalCode || ''
+      })
+    });
+  } catch (_) {
+    throw new Error('Could not look up the sales tax rate right now.');
+  }
 
   let data = null;
   try {
@@ -295,8 +279,7 @@ async function lookupTaxRate(loc) {
   }
 
   if (!resp.ok || !data || typeof data !== 'object') {
-    const errMsg = (data && (data.error || data.message)) || `Tax lookup failed (${resp.status})`;
-    throw new Error(errMsg);
+    throw new Error('Could not look up the sales tax rate right now.');
   }
 
   const taxRatePercent = sanitizeTaxRatePercent(data.taxRatePercent);
@@ -389,7 +372,7 @@ async function onSheetClick(e) {
     try {
       await lookupTaxRate(loc);
     } catch (err) {
-      showLookupError((err && err.message) || 'Tax lookup failed', loc);
+      showLookupError((err && err.message) || 'Could not look up the sales tax rate right now.', loc);
     }
     return;
   }
@@ -412,28 +395,12 @@ async function onSheetClick(e) {
     try {
       await lookupTaxRate(loc);
     } catch (err) {
-      showLookupError((err && err.message) || 'Tax lookup failed', loc);
+      showLookupError((err && err.message) || 'Could not look up the sales tax rate right now.', loc);
     }
     return;
   }
   if (action === 'cancel-city') {
     closeSheet();
-    return;
-  }
-  if (action === 'save-manual-rate') {
-    const rateEl = document.getElementById('location-manual-rate');
-    const taxRatePercent = sanitizeTaxRatePercent(rateEl ? rateEl.value : LarderStore.getState().settings.taxRatePercent);
-    LarderStore.update((s) => {
-      s.settings.taxRatePercent = taxRatePercent;
-      s.settings = markTaxVerified(s.settings);
-    });
-    closeSheet();
-    showToast(`Saved ${taxRatePercent}% sales tax. Add the tax worker URL in Settings to look up rates automatically.`);
-    return;
-  }
-  if (action === 'keep-manual-rate') {
-    closeSheet();
-    showToast('Location saved. You can enter the tax rate manually in Settings.');
   }
 }
 

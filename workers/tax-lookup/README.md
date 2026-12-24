@@ -8,9 +8,7 @@ Cloudflare Worker that looks up a combined sales tax rate with xAI Grok and retu
 2. `npx wrangler secret put XAI_API_KEY`
 3. `npx wrangler deploy`
 
-After deploy, paste the worker URL into Larder Settings as **Tax Lookup Worker URL**, for example:
-
-`https://larder-tax-lookup.<subdomain>.workers.dev/tax-rate`
+The Larder PWA calls the live worker at `https://larder.curtis-jesse22.workers.dev/tax-rate` in the background. Shoppers do not configure a worker URL in Settings.
 
 The worker accepts `POST /tax-rate` (or `POST /`) with `{ city, state, postalCode }` and responds with `{ city, state, taxRatePercent, groceryTaxable, note, verifiedAt }`.
 
