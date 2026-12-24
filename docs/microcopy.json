@@ -28,7 +28,7 @@
     "taxQuickSetup": {
       "label": "Local sales tax rate (%)",
       "placeholder": "6.0",
-      "helper": "Enter your local rate once (e.g., 6% for Idaho including groceries). Larder never tracks your GPS location—we'll just remind you once a year to verify it."
+      "helper": "Confirm your city so Larder can look up the local rate, or enter it yourself (e.g., 6% for Idaho including groceries). We'll remind you once a year to verify it."
     },
     "primaryCta": "Start with Larder",
     "skipCta": "Skip for now"
@@ -74,7 +74,7 @@
   },
   "settings": {
     "taxSectionTitle": "Sales Tax & Categories",
-    "taxSectionNote": "Set once—no GPS or location tracking. Toggle which categories are taxed where you shop.",
+    "taxSectionNote": "Confirm your city to look up the local rate, or set it by hand. Toggle which categories are taxed where you shop.",
     "zipLabel": "ZIP or Region Label (optional)",
     "zipPlaceholder": "e.g. 83201 (Idaho)",
     "rateLabel": "Sales Tax Rate (%)",

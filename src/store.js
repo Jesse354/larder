@@ -36,7 +36,11 @@ export function createDefaultState() {
     experiments: [], // Test Kitchen experiments (Experimenter's Lab)
     settings: {
       ...tax,
-      isPro: false
+      isPro: false,
+      savedLocation: null,
+      locationPermissionAsked: false,
+      locationOptOut: false,
+      taxLookupEndpoint: ''
     }
   };
 }
@@ -89,8 +93,23 @@ export function normalizeState(st) {
   if (!Array.isArray(st.recipes)) st.recipes = structuredClone(STARTER_RECIPES);
   if (!Array.isArray(st.pantry)) st.pantry = structuredClone(STARTER_PANTRY);
   if (!Array.isArray(st.shoppingList)) st.shoppingList = [];
-  if (st.settings && typeof st.settings === 'object' && 'partnerName' in st.settings) {
+  if (!st.settings || typeof st.settings !== 'object') {
+    st.settings = createDefaultState().settings;
+  }
+  if ('partnerName' in st.settings) {
     delete st.settings.partnerName;
+  }
+  if (!('savedLocation' in st.settings) || (st.settings.savedLocation != null && typeof st.settings.savedLocation !== 'object')) {
+    st.settings.savedLocation = null;
+  }
+  if (typeof st.settings.locationPermissionAsked !== 'boolean') {
+    st.settings.locationPermissionAsked = false;
+  }
+  if (typeof st.settings.locationOptOut !== 'boolean') {
+    st.settings.locationOptOut = false;
+  }
+  if (typeof st.settings.taxLookupEndpoint !== 'string') {
+    st.settings.taxLookupEndpoint = '';
   }
   // Recipes saved before isStarter existed: built-in ids are starters, everything else is the user's own.
   for (const r of st.recipes) {

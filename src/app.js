@@ -19,6 +19,11 @@ import {
   sanitizeTaxRatePercent
 } from './cartTax.js';
 import { Icons } from './icons.js';
+import {
+  initLocationTaxFlow,
+  startLocationTaxCheck,
+  renderSavedLocationSummary
+} from './locationTax.js';
 
 const DAYS = [
   ['mon', 'Monday'],
@@ -460,10 +465,21 @@ function renderSettings(state) {
     </label>
   `).join('');
 
+  const savedLocationLabel = renderSavedLocationSummary(s);
   return `
     <div class="card">
       <h2>Sales Tax &amp; Store Settings</h2>
-      <p class="muted">Manual setup only (zero GPS/location tracking). Default example: Idaho flat 6.00% including groceries.</p>
+      <p class="muted">Look up your local sales tax from your city, or keep editing the rate and taxable categories by hand. Default example: Idaho flat 6.00% including groceries.</p>
+      <div class="location-settings-summary">
+        <div>
+          <div class="muted">Saved location</div>
+          <strong id="saved-location-label">${esc(savedLocationLabel)}</strong>
+        </div>
+        <button type="button" class="btn accent sm" data-action="check-location-tax">Check Location &amp; Tax Rate</button>
+      </div>
+      <label for="set-tax-endpoint">Tax Lookup Worker URL</label>
+      <input id="set-tax-endpoint" type="url" inputmode="url" placeholder="https://larder-tax-lookup.&lt;subdomain&gt;.workers.dev/tax-rate" value="${esc(s.taxLookupEndpoint || '')}"/>
+      <p class="muted">Paste the deployed xAI Grok Cloudflare Worker URL. Leave blank to keep entering the rate manually.</p>
       <label>Sales Tax Rate (%)</label>
       <input id="set-tax" type="number" inputmode="decimal" step="0.01" min="0" max="25" value="${esc(ratePct)}"/>
       <label>ZIP Code or Store Label (optional reference only)</label>
@@ -791,9 +807,19 @@ function handleClick(e) {
     LarderStore.update((s) => {
       s.settings = markTaxVerified(s.settings);
     });
+  } else if (action === 'check-location-tax') {
+    const endpointEl = document.getElementById('set-tax-endpoint');
+    if (endpointEl) {
+      const taxLookupEndpoint = (endpointEl.value || '').trim();
+      LarderStore.update((s) => {
+        s.settings.taxLookupEndpoint = taxLookupEndpoint;
+      });
+    }
+    startLocationTaxCheck();
   } else if (action === 'save-settings') {
     const taxRatePercent = sanitizeTaxRatePercent(document.getElementById('set-tax').value);
     const zipOrLabel = (document.getElementById('set-zip').value || '').trim();
+    const taxLookupEndpoint = ((document.getElementById('set-tax-endpoint') || {}).value || '').trim();
     const categoryTaxable = {};
     document.querySelectorAll('.tax-cat-box').forEach((cb) => {
       categoryTaxable[cb.dataset.cat] = cb.checked;
@@ -803,7 +829,8 @@ function handleClick(e) {
         ...s.settings,
         taxRatePercent,
         zipOrLabel,
-        categoryTaxable
+        categoryTaxable,
+        taxLookupEndpoint
       });
       delete next.partnerName;
       s.settings = next;
@@ -899,6 +926,7 @@ function bootstrap() {
   updateOnlineBadge();
 
   navigate((location.hash || '#plan').replace('#', ''));
+  initLocationTaxFlow();
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});

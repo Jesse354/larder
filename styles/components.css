@@ -11,10 +11,14 @@ html, body {
   font-family: var(--font-sans);
   font-size: 16px;
   line-height: 1.45;
+  height: auto;
   min-height: 100%;
   max-width: 100%;
-  overflow-x: hidden;
-  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+body {
+  overflow-x: clip;
 }
 
 .app-shell {
@@ -343,7 +347,9 @@ html, body {
 }
 
 .sheet-backdrop[hidden] {
-  display: none;
+  display: none !important;
+  pointer-events: none;
+  visibility: hidden;
 }
 
 .sheet-panel {
@@ -355,4 +361,71 @@ html, body {
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   padding: 18px 18px calc(24px + var(--safe-bottom));
   box-shadow: var(--shadow-md);
+}
+
+/* Location-based sales tax lookup */
+.location-tax-sheet {
+  z-index: 60;
+  align-items: flex-end;
+}
+
+.location-tax-sheet .sheet-panel h2 {
+  margin: 0 0 8px;
+  font-size: 1.1rem;
+}
+
+.location-tax-sheet .sheet-panel p {
+  margin: 0 0 12px;
+}
+
+.location-tax-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.location-tax-actions .btn {
+  width: 100%;
+}
+
+.location-form-error {
+  color: var(--danger, #b83a3a);
+  font-size: 0.86rem;
+  font-weight: 600;
+  margin: 8px 0 0;
+}
+
+.location-settings-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-subtle, var(--surface-alt, #efe8d8));
+}
+
+.tax-toast {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+  z-index: 70;
+  max-width: 616px;
+  margin: 0 auto;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #2d4a3e;
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(35, 42, 36, 0.18);
+}
+
+.tax-toast[hidden] {
+  display: none;
 }
