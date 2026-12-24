@@ -365,7 +365,7 @@ body {
 
 /* Location-based sales tax lookup */
 .location-tax-sheet {
-  z-index: 60;
+  z-index: 80;
   align-items: flex-end;
 }
 

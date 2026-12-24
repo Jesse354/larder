@@ -36,9 +36,8 @@
   "emptyStates": {
     "recipes": {
       "title": "Your recipe box is empty",
-      "body": "Add a go-to dinner with its ingredients, or load the starter recipes to try Larder right away.",
-      "primaryCta": "Add a Recipe",
-      "secondaryCta": "Load Starter Recipes"
+      "body": "Add a go-to dinner with its ingredients to start planning meals and pantry checks.",
+      "primaryCta": "Add a Recipe"
     },
     "mealPlan": {
       "title": "Nothing on the menu yet",
