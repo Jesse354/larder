@@ -12,6 +12,8 @@ html, body {
   font-size: 16px;
   line-height: 1.45;
   min-height: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
   overscroll-behavior-y: contain;
 }
 
@@ -177,6 +179,8 @@ html, body {
 
 .input, .select, .textarea {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-height: var(--tap-min);
   padding: 10px 12px;
   border-radius: var(--radius-sm);
@@ -274,11 +278,11 @@ html, body {
   position: fixed;
   left: 0;
   right: 0;
-  margin: 0 auto;
-  transform: none;
   bottom: 0;
   width: 100%;
-  max-width: var(--max-width);
+  max-width: 640px;
+  margin: 0 auto;
+  transform: none;
   height: calc(var(--nav-height) + var(--safe-bottom));
   padding-bottom: var(--safe-bottom);
   z-index: 30;
@@ -338,9 +342,13 @@ html, body {
   justify-content: center;
 }
 
+.sheet-backdrop[hidden] {
+  display: none;
+}
+
 .sheet-panel {
   width: 100%;
-  max-width: var(--max-width);
+  max-width: 640px;
   max-height: 88dvh;
   overflow-y: auto;
   background: var(--bg-elevated);

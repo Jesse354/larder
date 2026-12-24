@@ -1,4 +1,13 @@
 const DAY_ORDER = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+const DAY_LABELS = {
+  mon: 'Monday',
+  tue: 'Tuesday',
+  wed: 'Wednesday',
+  thu: 'Thursday',
+  fri: 'Friday',
+  sat: 'Saturday',
+  sun: 'Sunday'
+};
 
 function pad(n) {
   return String(n).padStart(2, '0');
@@ -39,21 +48,61 @@ function addDays(isoDate, offset) {
   return dt;
 }
 
-export function buildWeekCalendar(mealPlan, recipes, partnerName = '') {
-  const recipeMap = new Map((recipes || []).map((r) => [r.id, r]));
+function recipeMapFrom(recipes) {
+  return new Map((recipes || []).map((r) => [r.id, r]));
+}
+
+function dayRecipesFor(mealPlan, recipeMap, dayKey) {
+  const ids = (mealPlan && mealPlan.days && mealPlan.days[dayKey]) || [];
+  return ids.map((id) => recipeMap.get(id)).filter(Boolean);
+}
+
+export function mealPlanHasMeals(mealPlan, recipes) {
+  const recipeMap = recipeMapFrom(recipes);
+  return DAY_ORDER.some((dayKey) => dayRecipesFor(mealPlan, recipeMap, dayKey).length > 0);
+}
+
+export function weekIcsFilename(mealPlan) {
+  const week = (mealPlan && mealPlan.weekStartIso) || 'week';
+  return `larder-week-${week}.ics`;
+}
+
+export function buildWeekPlanSummary(mealPlan, recipes, { includeIngredients = false, appUrl = '' } = {}) {
+  const recipeMap = recipeMapFrom(recipes);
+  const week = (mealPlan && mealPlan.weekStartIso) || '';
+  const lines = [`Larder meal plan${week ? ` — week of ${week}` : ''}`, ''];
+
+  DAY_ORDER.forEach((dayKey) => {
+    const dayRecipes = dayRecipesFor(mealPlan, recipeMap, dayKey);
+    if (!dayRecipes.length) {
+      lines.push(`${DAY_LABELS[dayKey]}: —`);
+      return;
+    }
+    lines.push(`${DAY_LABELS[dayKey]}: ${dayRecipes.map((r) => r.name).join(' + ')}`);
+    if (includeIngredients) {
+      dayRecipes.forEach((r) => {
+        const ings = (r.ingredients || []).map((i) => `${i.qty} ${i.unit} ${i.name}`).join(', ');
+        if (ings) lines.push(`  ${r.name}: ${ings}`);
+      });
+    }
+  });
+
+  lines.push('');
+  lines.push('Open Larder to view or update the plan' + (appUrl ? `: ${appUrl}` : '.'));
+  return lines.join('\n');
+}
+
+export function buildWeekCalendar(mealPlan, recipes) {
+  const recipeMap = recipeMapFrom(recipes);
   const events = [];
 
   DAY_ORDER.forEach((dayKey, idx) => {
-    const ids = (mealPlan && mealPlan.days && mealPlan.days[dayKey]) || [];
-    if (!ids.length) return;
-
-    const dateObj = addDays(mealPlan.weekStartIso, idx);
-    const dayRecipes = ids.map((id) => recipeMap.get(id)).filter(Boolean);
+    const dayRecipes = dayRecipesFor(mealPlan, recipeMap, dayKey);
     if (!dayRecipes.length) return;
 
+    const dateObj = addDays(mealPlan.weekStartIso, idx);
     const title = `Dinner: ${dayRecipes.map((r) => r.name).join(' + ')}`;
-    const lines = [];
-    if (partnerName) lines.push(`Planned in Larder for ${partnerName} & household.`);
+    const lines = ['Planned in Larder.'];
     dayRecipes.forEach((r) => {
       const ingList = (r.ingredients || []).map((i) => `- ${i.qty} ${i.unit} ${i.name}`).join('\n');
       lines.push(`${r.name} (${r.servings || 4} servings)\n${ingList}`);
@@ -83,32 +132,50 @@ export function buildWeekCalendar(mealPlan, recipes, partnerName = '') {
   ].join('\r\n');
 }
 
-export async function exportWeekPlanIcs(mealPlan, recipes, partnerName = '') {
-  const content = buildWeekCalendar(mealPlan, recipes, partnerName);
-  if (!content.includes('BEGIN:VEVENT')) return 'empty';
-
-  const filename = `larder-week-${mealPlan.weekStartIso}.ics`;
+export function weekPlanIcsFile(mealPlan, recipes) {
+  const content = buildWeekCalendar(mealPlan, recipes);
+  if (!content.includes('BEGIN:VEVENT')) return null;
+  const filename = weekIcsFilename(mealPlan);
   const blob = new Blob([content], { type: 'text/calendar;charset=utf-8' });
   const file = new File([blob], filename, { type: 'text/calendar' });
+  return { content, filename, blob, file };
+}
 
-  if (typeof navigator !== 'undefined' && navigator.canShare && navigator.canShare({ files: [file] })) {
-    try {
-      await navigator.share({
-        title: 'Larder Weekly Meal Plan',
-        text: 'Here is our meal plan for the week!',
-        files: [file]
-      });
-      return 'shared';
-    } catch (_) {}
-  }
+export function downloadWeekPlanIcs(mealPlan, recipes) {
+  const packed = weekPlanIcsFile(mealPlan, recipes);
+  if (!packed) return 'empty';
 
-  const url = URL.createObjectURL(blob);
+  const url = URL.createObjectURL(packed.blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename;
+  a.download = packed.filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   return 'downloaded';
+}
+
+export async function shareWeekPlan(mealPlan, recipes, appUrl = '') {
+  const packed = weekPlanIcsFile(mealPlan, recipes);
+  if (!packed) return 'empty';
+  if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') return 'unsupported';
+
+  const text = buildWeekPlanSummary(mealPlan, recipes, { includeIngredients: false, appUrl });
+  const payload = {
+    title: 'Larder Weekly Meal Plan',
+    text
+  };
+
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [packed.file] })) {
+      await navigator.share({ ...payload, files: [packed.file] });
+    } else {
+      await navigator.share(payload);
+    }
+    return 'shared';
+  } catch (err) {
+    if (err && err.name === 'AbortError') return 'cancelled';
+    return 'failed';
+  }
 }

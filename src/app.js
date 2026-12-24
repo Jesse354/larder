@@ -1,5 +1,10 @@
 import { LarderStore, promoteExperimentToRecipe } from './store.js';
-import { exportWeekPlanIcs } from './ics.js';
+import {
+  mealPlanHasMeals,
+  buildWeekPlanSummary,
+  downloadWeekPlanIcs,
+  shareWeekPlan
+} from './ics.js';
 import { diffMealPlanAgainstPantry, computeRecipeAvailability, suggestRecipesFromPantry, isStarterRecipe } from './pantryDiff.js';
 import {
   AISLE_CATEGORIES,
@@ -32,6 +37,7 @@ let suggestFilter = 'all'; // 'all' | 'ready' | 'missing12'
 let suggestDay = 'first-open'; // 'first-open' or a DAYS key
 let suggestNotice = '';
 const SUGGEST_TOP_N = 5;
+let inviteNotice = '';
 
 /** Day "Add to Plan" targets: the chosen day, or the first day with no meals (else Monday). */
 function resolveSuggestDay(state) {
@@ -154,7 +160,7 @@ function renderPlan(state) {
       <div class="row">
         <h3>${label}</h3>
         <div class="row">
-          <select id="pick-${key}" style="width:auto;min-width:155px">${recipeOpts}</select>
+          <select id="pick-${key}" class="plan-recipe-pick">${recipeOpts}</select>
           <button class="btn sm" data-action="add-meal" data-day="${key}">+ Add</button>
         </div>
       </div>
@@ -171,9 +177,10 @@ function renderPlan(state) {
         </div>
         <div class="row">
           <button class="btn accent sm" data-action="sync-cart">Send Missing to Shop</button>
-          <button class="btn ghost sm" data-action="export-ics">${Icons.download(15)} Export .ics</button>
+          <button class="btn ghost sm" data-action="invite-calendar">${Icons.invite(15)} Invite to Meal Calendar</button>
         </div>
       </div>
+      ${inviteNotice ? `<div class="suggest-notice" role="status">${esc(inviteNotice)}</div>` : ''}
     </div>
     ${dayCards}
   `;
@@ -463,8 +470,6 @@ function renderSettings(state) {
       <input id="set-zip" placeholder="e.g., 83702" value="${esc(s.zipOrLabel || '')}"/>
       <label>Taxable Categories</label>
       <div class="row" style="justify-content:flex-start;margin:6px 0 12px">${catChecks}</div>
-      <label>Meal Calendar Partner Name (for .ics invites)</label>
-      <input id="set-partner" value="${esc(s.partnerName || 'Camille')}"/>
       <div class="muted" style="margin:8px 0">Last tax check: ${esc((s.lastVerifiedAt || '').slice(0, 10) || 'Never')} (yearly reminder)</div>
       <button class="btn" data-action="save-settings">Save &amp; Mark Tax Verified</button>
     </div>
@@ -494,9 +499,71 @@ function render() {
   else if (currentTab === 'settings') view.innerHTML = renderSettings(state);
 }
 
+function appUrl() {
+  try {
+    return new URL('./', location.href).href;
+  } catch (_) {
+    return location.href;
+  }
+}
+
+function inviteSheetEl() {
+  return document.getElementById('invite-sheet');
+}
+
+function closeInviteSheet() {
+  const sheet = inviteSheetEl();
+  if (sheet) sheet.hidden = true;
+}
+
+function fillInviteIcons() {
+  const map = {
+    sms: Icons.sms(20),
+    email: Icons.email(20),
+    download: Icons.download(20),
+    share: Icons.share(20)
+  };
+  document.querySelectorAll('[data-invite-icon]').forEach((el) => {
+    const key = el.getAttribute('data-invite-icon');
+    if (map[key]) el.innerHTML = map[key];
+  });
+}
+
+function openInviteSheet() {
+  const st = LarderStore.getState();
+  if (!mealPlanHasMeals(st.mealPlan, st.recipes)) {
+    inviteNotice = 'Add at least one meal to this week before inviting someone to the meal calendar.';
+    closeInviteSheet();
+    render();
+    return;
+  }
+
+  inviteNotice = '';
+  const url = appUrl();
+  const smsBody = buildWeekPlanSummary(st.mealPlan, st.recipes, { includeIngredients: false, appUrl: url });
+  const emailBody = buildWeekPlanSummary(st.mealPlan, st.recipes, { includeIngredients: true, appUrl: url });
+  const week = st.mealPlan.weekStartIso || '';
+  const sms = document.getElementById('invite-sms');
+  const email = document.getElementById('invite-email');
+  const shareBtn = document.getElementById('invite-share');
+
+  if (sms) sms.setAttribute('href', `sms:?&body=${encodeURIComponent(smsBody)}`);
+  if (email) {
+    email.setAttribute(
+      'href',
+      `mailto:?subject=${encodeURIComponent(`Larder meal plan${week ? ` — week of ${week}` : ''}`)}&body=${encodeURIComponent(emailBody)}`
+    );
+  }
+  if (shareBtn) shareBtn.hidden = typeof navigator.share !== 'function';
+
+  const sheet = inviteSheetEl();
+  if (sheet) sheet.hidden = false;
+}
+
 function navigate(tab) {
   if (!TABS.includes(tab)) tab = 'plan';
   currentTab = tab;
+  closeInviteSheet();
   if (location.hash !== `#${tab}`) {
     history.replaceState(null, '', `#${tab}`);
   }
@@ -504,9 +571,44 @@ function navigate(tab) {
 }
 
 function handleClick(e) {
+  const sheet = inviteSheetEl();
+  if (sheet && !sheet.hidden && e.target === sheet) {
+    closeInviteSheet();
+    return;
+  }
+
   const btn = e.target.closest('[data-action]');
   if (!btn) return;
   const action = btn.dataset.action;
+
+  if (action === 'close-invite') {
+    closeInviteSheet();
+    return;
+  }
+  if (action === 'invite-calendar') {
+    openInviteSheet();
+    return;
+  }
+  if (action === 'invite-sms' || action === 'invite-email') {
+    // Native sms:/mailto: links handle the navigation; close the sheet after tap.
+    setTimeout(closeInviteSheet, 50);
+    return;
+  }
+  if (action === 'invite-download') {
+    const st = LarderStore.getState();
+    const result = downloadWeekPlanIcs(st.mealPlan, st.recipes);
+    if (result === 'empty') {
+      inviteNotice = 'Add at least one meal to this week before inviting someone to the meal calendar.';
+      closeInviteSheet();
+      render();
+    }
+    return;
+  }
+  if (action === 'invite-share') {
+    const st = LarderStore.getState();
+    shareWeekPlan(st.mealPlan, st.recipes, appUrl());
+    return;
+  }
 
   if (action === 'toggle-favorite') {
     LarderStore.update((s) => {
@@ -638,9 +740,6 @@ function handleClick(e) {
   } else if (action === 'sync-cart') {
     syncMissingToShoppingList();
     navigate('shop');
-  } else if (action === 'export-ics') {
-    const st = LarderStore.getState();
-    exportWeekPlanIcs(st.mealPlan, st.recipes, st.settings.partnerName);
   } else if (action === 'create-recipe') {
     const name = (document.getElementById('rec-name').value || '').trim();
     const rawIngs = (document.getElementById('rec-ings').value || '').trim();
@@ -695,19 +794,19 @@ function handleClick(e) {
   } else if (action === 'save-settings') {
     const taxRatePercent = sanitizeTaxRatePercent(document.getElementById('set-tax').value);
     const zipOrLabel = (document.getElementById('set-zip').value || '').trim();
-    const partnerName = (document.getElementById('set-partner').value || '').trim();
     const categoryTaxable = {};
     document.querySelectorAll('.tax-cat-box').forEach((cb) => {
       categoryTaxable[cb.dataset.cat] = cb.checked;
     });
     LarderStore.update((s) => {
-      s.settings = markTaxVerified({
+      const next = markTaxVerified({
         ...s.settings,
         taxRatePercent,
         zipOrLabel,
-        partnerName,
         categoryTaxable
       });
+      delete next.partnerName;
+      s.settings = next;
     });
   } else if (action === 'export-json') {
     const blob = new Blob([LarderStore.exportJson()], { type: 'application/json' });
@@ -787,6 +886,13 @@ function bootstrap() {
   view.addEventListener('click', handleClick);
   view.addEventListener('change', handleChange);
 
+  fillInviteIcons();
+  const sheet = inviteSheetEl();
+  if (sheet) sheet.addEventListener('click', handleClick);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeInviteSheet();
+  });
+
   LarderStore.subscribe(render);
   window.addEventListener('online', updateOnlineBadge);
   window.addEventListener('offline', updateOnlineBadge);
@@ -795,7 +901,7 @@ function bootstrap() {
   navigate((location.hash || '#plan').replace('#', ''));
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
   }
 }
 
