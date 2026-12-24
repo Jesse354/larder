@@ -19,7 +19,7 @@ Larder is a mobile-first, offline-first meal planning, pantry check, and live gr
 3. **Shopping List & Live Cart Tracker (with Sales Tax)**
    - Check off items as you toss them into the cart and enter prices on the fly.
    - Keeps a live running subtotal, estimated sales tax, and out-the-door total—no register surprises.
-   - Enter your local tax rate (or ZIP/label) once in Settings, toggle taxable categories (for example, Idaho's flat 6% including groceries vs. states with grocery exemptions), and get a gentle yearly reminder to double-check your rate. Zero background location tracking.
+   - Confirm your city (from a one-time location prompt or by typing it in) and Larder can look up the local sales tax rate through an optional xAI Grok Cloudflare Worker. You can still enter the rate, ZIP/label, and taxable categories by hand, and a yearly reminder asks you to double-check the rate.
 
 4. **Offline-First PWA**
    - All recipes, pantry items, meal plans, and cart totals persist locally (`localStorage` / IndexedDB) with a service worker and PWA manifest for instant loading and Add-to-Home-Screen support.
@@ -33,7 +33,8 @@ Larder is a mobile-first, offline-first meal planning, pantry check, and live gr
 ├── index.html                      # App shell & PWA entry point
 ├── manifest.webmanifest            # PWA metadata & install config
 ├── sw.js                           # Offline-first service worker
-├── src/                            # App state, routing, diff engine, cart & .ics export
+├── src/                            # App state, routing, diff engine, cart, location tax & .ics export
+├── workers/tax-lookup/             # Optional Cloudflare Worker for Grok sales-tax lookup
 ├── styles/                         # Mobile-first kitchen/pantry CSS design system
 ├── icons/                          # PWA & UI icon assets
 ├── docs/
@@ -52,6 +53,8 @@ python3 -m http.server 8080
 ```
 
 Then open `http://localhost:8080` in your browser (or on your phone over local Wi-Fi).
+
+To enable automatic tax lookup, deploy the worker in `workers/tax-lookup/` (see that folder's README) and paste the worker URL into Settings.
 
 ## Packaging for Mobile (Future Roadmap)
 

@@ -1,0 +1,232 @@
+const CACHE_TTL_SECONDS = 7 * 24 * 60 * 60;
+const ALLOWED_GITHUB_ORIGIN = 'https://jesse354.github.io';
+
+function jsonResponse(body, status, extraHeaders = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...extraHeaders
+    }
+  });
+}
+
+function isAllowedOrigin(origin, env) {
+  if (!origin) return false;
+  if (String(env.CORS_ALLOW_ORIGIN || '') === '*') return true;
+  if (origin === ALLOWED_GITHUB_ORIGIN) return true;
+  try {
+    const url = new URL(origin);
+    if (url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1')) {
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
+function corsHeaders(request, env) {
+  const origin = request.headers.get('Origin') || '';
+  const headers = {
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin'
+  };
+  if (String(env.CORS_ALLOW_ORIGIN || '') === '*') {
+    headers['Access-Control-Allow-Origin'] = '*';
+  } else if (isAllowedOrigin(origin, env)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+  }
+  return headers;
+}
+
+function withCors(response, request, env) {
+  const headers = new Headers(response.headers);
+  const cors = corsHeaders(request, env);
+  for (const [key, value] of Object.entries(cors)) headers.set(key, value);
+  return new Response(response.body, { status: response.status, headers });
+}
+
+function normalizeKeyPart(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+function cacheRequestFor(city, state) {
+  const key = `${normalizeKeyPart(city)}|${normalizeKeyPart(state)}`;
+  return new Request(`https://larder-tax-lookup.cache/${encodeURIComponent(key)}`);
+}
+
+function extractOutputText(payload) {
+  if (!payload || typeof payload !== 'object') return '';
+  if (typeof payload.output_text === 'string' && payload.output_text.trim()) {
+    return payload.output_text;
+  }
+  const chunks = [];
+  const output = Array.isArray(payload.output) ? payload.output : [];
+  for (const item of output) {
+    if (!item) continue;
+    if (typeof item.text === 'string') chunks.push(item.text);
+    const content = Array.isArray(item.content) ? item.content : [];
+    for (const part of content) {
+      if (!part) continue;
+      if (typeof part.text === 'string') chunks.push(part.text);
+      else if (typeof part.output_text === 'string') chunks.push(part.output_text);
+    }
+  }
+  if (chunks.length) return chunks.join('\n');
+  if (typeof payload.choices?.[0]?.message?.content === 'string') {
+    return payload.choices[0].message.content;
+  }
+  return '';
+}
+
+function parseModelJson(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  const unfenced = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  try {
+    return JSON.parse(unfenced);
+  } catch (_) {}
+  const match = unfenced.match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  try {
+    return JSON.parse(match[0]);
+  } catch (_) {
+    return null;
+  }
+}
+
+function validateTaxPayload(data) {
+  if (!data || typeof data !== 'object') return null;
+  const taxRatePercent = Number(data.taxRatePercent);
+  if (!Number.isFinite(taxRatePercent) || taxRatePercent < 0 || taxRatePercent > 25) return null;
+  const groceryTaxable = data.groceryTaxable === true || data.groceryTaxable === 'true';
+  const note = typeof data.note === 'string' ? data.note.trim() : '';
+  return {
+    taxRatePercent: Math.round(taxRatePercent * 1000) / 1000,
+    groceryTaxable: Boolean(groceryTaxable),
+    note
+  };
+}
+
+async function lookupWithGrok(env, city, state, postalCode) {
+  const model = env.XAI_MODEL || 'grok-4-fast-non-reasoning';
+  const locationBits = [city, state, postalCode].filter(Boolean).join(', ');
+  const prompt = [
+    `Look up the current combined sales tax rate for ${locationBits} in the United States.`,
+    'Include state + county + city (and any local district) sales tax as one combined percentage.',
+    'Also determine whether ordinary unprepared grocery food is taxable in that city/state.',
+    'Use web search to confirm current official or widely cited rates.',
+    'Return ONLY strict JSON with this exact shape and no markdown:',
+    '{"taxRatePercent": number, "groceryTaxable": boolean, "note": string}',
+    'taxRatePercent must be a number between 0 and 25. groceryTaxable is true if unprepared groceries are taxed. note should be a short human-readable summary.'
+  ].join(' ');
+
+  const resp = await fetch('https://api.x.ai/v1/responses', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${env.XAI_API_KEY}`
+    },
+    body: JSON.stringify({
+      model,
+      input: [
+        {
+          role: 'system',
+          content: 'You are a sales-tax lookup assistant. Reply with only strict JSON and no extra text.'
+        },
+        { role: 'user', content: prompt }
+      ],
+      tools: [{ type: 'web_search' }]
+    })
+  });
+
+  const payload = await resp.json().catch(() => null);
+  if (!resp.ok) {
+    const detail = payload && (payload.error?.message || payload.error || payload.message);
+    throw new Error(detail ? String(detail) : `xAI request failed (${resp.status})`);
+  }
+
+  const parsed = validateTaxPayload(parseModelJson(extractOutputText(payload)));
+  if (!parsed) {
+    throw new Error('xAI returned an invalid tax payload');
+  }
+  return parsed;
+}
+
+async function handleTaxRate(request, env) {
+  if (!env.XAI_API_KEY) {
+    return jsonResponse({ error: 'XAI_API_KEY is not configured on this worker.' }, 503);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch (_) {
+    return jsonResponse({ error: 'Request body must be JSON with city, state, and optional postalCode.' }, 400);
+  }
+
+  const city = String(body?.city || '').trim();
+  const state = String(body?.state || '').trim();
+  const postalCode = String(body?.postalCode || '').trim();
+  if (!city || !state) {
+    return jsonResponse({ error: 'city and state are required.' }, 400);
+  }
+
+  const cache = caches.default;
+  const cacheKey = cacheRequestFor(city, state);
+  const cached = await cache.match(cacheKey);
+  if (cached) {
+    const cachedBody = await cached.json().catch(() => null);
+    if (cachedBody && typeof cachedBody.taxRatePercent === 'number') {
+      return jsonResponse(cachedBody, 200, { 'X-Larder-Cache': 'HIT' });
+    }
+  }
+
+  try {
+    const lookedUp = await lookupWithGrok(env, city, state, postalCode);
+    const result = {
+      city,
+      state,
+      taxRatePercent: lookedUp.taxRatePercent,
+      groceryTaxable: lookedUp.groceryTaxable,
+      note: lookedUp.note,
+      verifiedAt: new Date().toISOString()
+    };
+    const cacheResponse = new Response(JSON.stringify(result), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': `public, max-age=${CACHE_TTL_SECONDS}`
+      }
+    });
+    await cache.put(cacheKey, cacheResponse);
+    return jsonResponse(result, 200, { 'X-Larder-Cache': 'MISS' });
+  } catch (err) {
+    return jsonResponse({
+      error: 'Tax lookup failed.',
+      detail: err && err.message ? String(err.message) : 'Upstream request failed.'
+    }, 502);
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: corsHeaders(request, env) });
+    }
+
+    const url = new URL(request.url);
+    const isTaxPath = url.pathname === '/' || url.pathname === '/tax-rate' || url.pathname.endsWith('/tax-rate');
+
+    if (request.method === 'POST' && isTaxPath) {
+      const response = await handleTaxRate(request, env);
+      return withCors(response, request, env);
+    }
+
+    return withCors(jsonResponse({ error: 'Use POST /tax-rate with { city, state, postalCode }.' }, 405), request, env);
+  }
+};

@@ -21,8 +21,13 @@ html, body {
   color: var(--ink);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   -webkit-tap-highlight-color: transparent;
+  height: auto;
   max-width: 100%;
-  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
+body {
+  overflow-x: clip;
 }
 
 .topbar {
@@ -53,9 +58,9 @@ html, body {
 
 main#app-view {
   max-width: min(680px, 100%);
+  min-width: 0;
   margin: 0 auto;
   padding: 14px 14px calc(var(--nav-h) + 28px);
-  overflow-x: hidden;
 }
 
 .card {
@@ -372,6 +377,11 @@ label {
 #invite-sheet.sheet-backdrop {
   bottom: var(--nav-h);
   z-index: 40;
+}
+#invite-sheet.sheet-backdrop[hidden] {
+  display: none !important;
+  pointer-events: none;
+  visibility: hidden;
 }
 .invite-sheet-head {
   display: flex;
