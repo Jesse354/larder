@@ -180,11 +180,11 @@ export function normalizeState(st) {
   if (!Array.isArray(st.shoppingList)) st.shoppingList = [];
   for (const item of st.shoppingList) {
     if (!item || typeof item !== 'object') continue;
-    const qty = Number(item.quantity ?? item.qty);
+    const qty = Number(item.quantity ?? item.qty ?? item.cartQty);
     const safeQty = Number.isFinite(qty) && qty > 0 ? qty : 1;
     item.qty = safeQty;
     item.quantity = safeQty;
-    if (!(Number(item.cartQty) > 0)) item.cartQty = safeQty;
+    item.cartQty = safeQty;
   }
   if (!st.mealPlan || typeof st.mealPlan !== 'object') {
     st.mealPlan = { weekStartIso: getMondayIso(), days: emptyMealPlanDays() };

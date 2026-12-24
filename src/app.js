@@ -55,7 +55,7 @@ let suggestFilter = 'all'; // 'all' | 'ready' | 'missing12'
 let suggestDay = 'first-open'; // 'first-open' or a DAYS key
 let suggestNotice = '';
 const SUGGEST_TOP_N = 5;
-let shopAddDraft = { qty: '1', name: '', category: '' };
+let shopAddDraft = { name: '', category: '' };
 let livePriceEdit = null;
 let liveQtyEdit = null;
 let shopRenderLock = false;
@@ -501,7 +501,6 @@ function renderShop(state) {
     </div>
     <div class="card">
       <div class="row shop-add-row">
-        <input id="shop-qty" class="qty-input" type="text" inputmode="decimal" autocomplete="off" value="${esc(shopAddDraft.qty || '1')}" aria-label="Quantity"/>
         <input id="shop-name" placeholder="Add manual item (e.g., Paper towels)" value="${esc(shopAddDraft.name)}" style="flex:1"/>
         <select id="shop-cat" aria-label="Aisle category">${catOpts}</select>
         <button class="btn sm" data-action="add-shop">Add</button>
@@ -557,10 +556,8 @@ function isPriceInput(el) {
 }
 
 function captureShopAddDraft() {
-  const qty = document.getElementById('shop-qty');
   const name = document.getElementById('shop-name');
   const cat = document.getElementById('shop-cat');
-  if (qty) shopAddDraft.qty = qty.value;
   if (name) shopAddDraft.name = name.value;
   if (cat) shopAddDraft.category = cat.value;
 }
@@ -580,7 +577,7 @@ function focusedShopFieldDraft() {
       end: el.selectionEnd
     };
   }
-  if (el.id === 'shop-qty' || el.id === 'shop-name' || el.id === 'shop-cat') {
+  if (el.id === 'shop-name' || el.id === 'shop-cat') {
     return {
       kind: 'add',
       id: el.id,
@@ -724,10 +721,21 @@ function handlePriceInputFallback(el) {
   applyCartPriceFromState(el, state);
 }
 
+function isLiveShoppingQty(raw) {
+  if (raw === '' || raw === null || raw === undefined) return false;
+  const n = Number(String(raw).trim());
+  return Number.isFinite(n) && n > 0;
+}
+
 function applyCartQty(el, { commit = false } = {}) {
   const raw = el.value;
   if (!commit) {
     liveQtyEdit = { id: el.dataset.id, value: raw };
+    if (!isLiveShoppingQty(raw)) return;
+    LarderStore.update((s) => {
+      const item = s.shoppingList.find((i) => i.id === el.dataset.id);
+      if (item) applyShoppingItemQuantity(item, raw, item.quantity ?? item.qty ?? 1);
+    });
     return;
   }
   liveQtyEdit = null;
@@ -1023,15 +1031,12 @@ function handleClick(e) {
     captureShopAddDraft();
     const name = (shopAddDraft.name || '').trim();
     const category = shopAddDraft.category || document.getElementById('shop-cat')?.value || 'other';
-    const qty = sanitizeShoppingQty(shopAddDraft.qty, 1);
     if (!name) return;
-    shopAddDraft = { qty: '1', name: '', category };
+    shopAddDraft = { name: '', category };
     const nameEl = document.getElementById('shop-name');
-    const qtyEl = document.getElementById('shop-qty');
     if (nameEl) nameEl.value = '';
-    if (qtyEl) qtyEl.value = '1';
     LarderStore.update((s) => {
-      s.shoppingList.push(createShoppingItem({ name, qty, unit: 'each', category, source: 'manual' }));
+      s.shoppingList.push(createShoppingItem({ name, qty: 1, unit: 'each', category, source: 'manual' }));
     });
   } else if (action === 'delete-shop') {
     LarderStore.update((s) => {
@@ -1126,7 +1131,7 @@ function handleChange(e) {
 function handleInput(e) {
   const el = e.target;
   if (!el) return;
-  if (el.id === 'shop-qty' || el.id === 'shop-name' || el.id === 'shop-cat') {
+  if (el.id === 'shop-name' || el.id === 'shop-cat') {
     captureShopAddDraft();
     return;
   }
@@ -1154,12 +1159,12 @@ function handleFocusOut(e) {
 function handleShopKeyDown(e) {
   const el = e.target;
   if (!el) return;
-  if (e.key === 'Enter' && (isPriceInput(el) || (el.dataset && el.dataset.action === 'qty-cart') || el.id === 'shop-qty' || el.id === 'shop-name')) {
+  if (e.key === 'Enter' && (isPriceInput(el) || (el.dataset && el.dataset.action === 'qty-cart') || el.id === 'shop-name')) {
     e.preventDefault();
     el.blur();
-    if (el.id === 'shop-name' || el.id === 'shop-qty') {
+    if (el.id === 'shop-name') {
       const addBtn = document.querySelector('[data-action="add-shop"]');
-      if (addBtn && el.id === 'shop-name') addBtn.click();
+      if (addBtn) addBtn.click();
     }
   }
 }
