@@ -109,6 +109,11 @@ export function formatShoppingQty(qty) {
   return String(sanitizeShoppingQty(qty, 1));
 }
 
+export function getShoppingItemQty(item, fallback = 1) {
+  if (!item) return fallback;
+  return sanitizeShoppingQty(item.quantity ?? item.qty ?? item.cartQty, fallback);
+}
+
 export function applyShoppingItemQuantity(item, raw, fallback = 1) {
   if (!item) return fallback;
   const qty = sanitizeShoppingQty(raw, fallback);
@@ -130,12 +135,8 @@ export function formatCents(cents) {
 export function getItemLineCents(item) {
   const unitCents = parsePriceToCents(item.unitPrice);
   if (unitCents === null) return null;
-  if (item.priceMode === "per_unit") {
-    const mult = Number(item.cartQty) > 0 ? Number(item.cartQty) : 1;
-    return Math.round(unitCents * mult);
-  }
-  // Default "total" mode: shopper types the shelf/package price they're putting in the cart
-  return unitCents;
+  const qty = getShoppingItemQty(item, 1);
+  return Math.round(unitCents * qty);
 }
 
 /**
@@ -202,7 +203,7 @@ export function createShoppingItem({
   sources = [],
   inCart = false,
   unitPrice = null,
-  priceMode = "total",
+  priceMode = "per_unit",
   cartQty = null,
   taxableOverride = null
 }) {
@@ -253,6 +254,7 @@ export function mergeMissingIntoShoppingList(existingList = [], missingItems = [
       if (!existing.inCart && existing.source === "planner") {
         existing.qty = qty;
         existing.quantity = qty;
+        existing.cartQty = qty;
         existing.unit = unit;
         existing.category = category;
         existing.sources = Array.isArray(m.sources) ? m.sources : existing.sources;
