@@ -1,6 +1,5 @@
 import { LarderStore, promoteExperimentToRecipe } from './store.js';
 import {
-  mealPlanHasMeals,
   buildWeekPlanSummary,
   downloadWeekPlanIcs,
   shareWeekPlan
@@ -12,6 +11,8 @@ import {
   markTaxVerified,
   calculateCartTotals,
   formatCents,
+  formatPriceInput,
+  parsePriceInput,
   createShoppingItem,
   mergeMissingIntoShoppingList,
   groupShoppingListByCategory,
@@ -42,7 +43,6 @@ let suggestFilter = 'all'; // 'all' | 'ready' | 'missing12'
 let suggestDay = 'first-open'; // 'first-open' or a DAYS key
 let suggestNotice = '';
 const SUGGEST_TOP_N = 5;
-let inviteNotice = '';
 
 /** Day "Add to Plan" targets: the chosen day, or the first day with no meals (else Monday). */
 function resolveSuggestDay(state) {
@@ -130,12 +130,6 @@ function getMealPlanEntries(mealPlan) {
   return entries;
 }
 
-function updateOnlineBadge() {
-  const el = document.getElementById('offline-status');
-  if (!el) return;
-  el.textContent = navigator.onLine ? 'Offline-Ready' : 'Offline Mode';
-}
-
 function syncMissingToShoppingList() {
   const st = LarderStore.getState();
   const entries = getMealPlanEntries(st.mealPlan);
@@ -195,7 +189,6 @@ function renderPlan(state) {
           <button class="btn ghost sm" data-action="invite-calendar">${Icons.invite(15)} Invite to Meal Calendar</button>
         </div>
       </div>
-      ${inviteNotice ? `<div class="suggest-notice" role="status">${esc(inviteNotice)}</div>` : ''}
     </div>
     ${weekEmpty}
     ${dayCards}
@@ -429,15 +422,16 @@ function renderShop(state) {
           </span>
         </label>
         <input
-          type="number"
+          type="text"
           inputmode="decimal"
-          step="0.01"
-          min="0"
+          autocomplete="off"
+          enterkeyhint="done"
           placeholder="$0.00"
-          value="${item.unitPrice != null ? esc(item.unitPrice) : ''}"
+          value="${esc(formatPriceInput(item.unitPrice))}"
           data-action="price-cart"
           data-id="${esc(item.id)}"
-          style="width:88px;padding:6px 8px"
+          aria-label="Item price"
+          style="width:96px;padding:6px 8px;text-align:right"
         />
         <button class="btn ghost sm" data-action="delete-shop" data-id="${esc(item.id)}">×</button>
       </div>
@@ -518,10 +512,44 @@ function renderSettings(state) {
   `;
 }
 
+function focusedPriceDraft() {
+  const el = document.activeElement;
+  if (!el || el.dataset?.action !== 'price-cart' || !el.dataset.id) return null;
+  return {
+    id: el.dataset.id,
+    value: el.value,
+    start: el.selectionStart,
+    end: el.selectionEnd
+  };
+}
+
+function restoreFocusedPriceDraft(draft) {
+  if (!draft) return;
+  const input = document.querySelector(`[data-action="price-cart"][data-id="${CSS.escape(draft.id)}"]`);
+  if (!input) return;
+  input.value = draft.value;
+  input.focus();
+  try {
+    if (draft.start != null && draft.end != null) input.setSelectionRange(draft.start, draft.end);
+  } catch (_) {}
+}
+
+function applyCartPrice(el, { commit = false } = {}) {
+  const parsed = parsePriceInput(el.value);
+  if (commit) el.value = formatPriceInput(parsed);
+  LarderStore.update((s) => {
+    const item = s.shoppingList.find((i) => i.id === el.dataset.id);
+    if (!item) return;
+    item.unitPrice = parsed;
+    if (parsed !== null) item.inCart = true;
+  });
+}
+
 function render() {
   const view = document.getElementById('app-view');
   if (!view) return;
   const state = LarderStore.getState();
+  const priceDraft = focusedPriceDraft();
 
   document.querySelectorAll('.nav-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === currentTab);
@@ -532,6 +560,8 @@ function render() {
   else if (currentTab === 'pantry') view.innerHTML = renderPantry(state);
   else if (currentTab === 'shop') view.innerHTML = renderShop(state);
   else if (currentTab === 'settings') view.innerHTML = renderSettings(state);
+
+  restoreFocusedPriceDraft(priceDraft);
 }
 
 function appUrl() {
@@ -566,14 +596,6 @@ function fillInviteIcons() {
 
 function openInviteSheet() {
   const st = LarderStore.getState();
-  if (!mealPlanHasMeals(st.mealPlan, st.recipes)) {
-    inviteNotice = 'Add at least one meal to this week before inviting someone to the meal calendar.';
-    closeInviteSheet();
-    render();
-    return;
-  }
-
-  inviteNotice = '';
   const url = appUrl();
   const smsBody = buildWeekPlanSummary(st.mealPlan, st.recipes, { includeIngredients: false, appUrl: url });
   const emailBody = buildWeekPlanSummary(st.mealPlan, st.recipes, { includeIngredients: true, appUrl: url });
@@ -631,12 +653,7 @@ function handleClick(e) {
   }
   if (action === 'invite-download') {
     const st = LarderStore.getState();
-    const result = downloadWeekPlanIcs(st.mealPlan, st.recipes);
-    if (result === 'empty') {
-      inviteNotice = 'Add at least one meal to this week before inviting someone to the meal calendar.';
-      closeInviteSheet();
-      render();
-    }
+    downloadWeekPlanIcs(st.mealPlan, st.recipes);
     return;
   }
   if (action === 'invite-share') {
@@ -895,14 +912,14 @@ function handleChange(e) {
       if (item) item.inCart = el.checked;
     });
   } else if (action === 'price-cart') {
-    const val = el.value === '' ? null : Math.max(0, parseFloat(el.value) || 0);
-    LarderStore.update((s) => {
-      const item = s.shoppingList.find((i) => i.id === el.dataset.id);
-      if (item) {
-        item.unitPrice = val;
-        if (val !== null) item.inCart = true;
-      }
-    });
+    applyCartPrice(el, { commit: true });
+  }
+}
+
+function handleInput(e) {
+  const el = e.target;
+  if (el && el.dataset && el.dataset.action === 'price-cart') {
+    applyCartPrice(el);
   }
 }
 
@@ -923,6 +940,7 @@ function bootstrap() {
   const view = document.getElementById('app-view');
   view.addEventListener('click', handleClick);
   view.addEventListener('change', handleChange);
+  view.addEventListener('input', handleInput);
 
   fillInviteIcons();
   const sheet = inviteSheetEl();
@@ -932,9 +950,6 @@ function bootstrap() {
   });
 
   LarderStore.subscribe(render);
-  window.addEventListener('online', updateOnlineBadge);
-  window.addEventListener('offline', updateOnlineBadge);
-  updateOnlineBadge();
 
   navigate((location.hash || '#plan').replace('#', ''));
   initLocationTaxFlow();

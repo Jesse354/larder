@@ -65,7 +65,6 @@
     "syncToast": "Added {count} missing item(s) to your shopping list.",
     "syncNothingMissing": "You already have everything on hand for this week's meals.",
     "inviteCalendar": "Invite to Meal Calendar",
-    "inviteCalendarEmpty": "Add at least one meal to this week before inviting someone to the meal calendar.",
     "exportIcs": "Download .ics Calendar File",
     "exportIcsToast": "Calendar file downloaded—ready to share or import.",
     "clearCart": "Finish Trip & Clear Cart",
