@@ -244,8 +244,10 @@ html, body {
 /* Sticky In-Store Live Cart Bar */
 .cart-bar {
   position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  transform: none;
   bottom: calc(var(--nav-height) + var(--safe-bottom) + 8px);
   width: calc(100% - 24px);
   max-width: calc(var(--max-width) - 24px);
@@ -270,8 +272,10 @@ html, body {
 /* Bottom Navigation */
 .bottom-nav {
   position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  transform: none;
   bottom: 0;
   width: 100%;
   max-width: var(--max-width);
