@@ -41,6 +41,10 @@ function formatLocalDateTime(date, hour, minute = 0) {
   );
 }
 
+function formatLocalDate(date) {
+  return date.getFullYear() + pad(date.getMonth() + 1) + pad(date.getDate());
+}
+
 function addDays(isoDate, offset) {
   const [y, m, d] = isoDate.split('-').map(Number);
   const dt = new Date(y, m - 1, d);
@@ -70,7 +74,14 @@ export function weekIcsFilename(mealPlan) {
 export function buildWeekPlanSummary(mealPlan, recipes, { includeIngredients = false, appUrl = '' } = {}) {
   const recipeMap = recipeMapFrom(recipes);
   const week = (mealPlan && mealPlan.weekStartIso) || '';
-  const lines = [`Larder meal plan${week ? ` — week of ${week}` : ''}`, ''];
+  const header = `Larder meal plan${week ? ` — week of ${week}` : ''}`;
+  const openLine = 'Open Larder to view or update the plan' + (appUrl ? `: ${appUrl}` : '.');
+
+  if (!mealPlanHasMeals(mealPlan, recipes)) {
+    return [header, '', 'No meals are planned yet.', '', openLine].join('\n');
+  }
+
+  const lines = [header, ''];
 
   DAY_ORDER.forEach((dayKey) => {
     const dayRecipes = dayRecipesFor(mealPlan, recipeMap, dayKey);
@@ -88,8 +99,38 @@ export function buildWeekPlanSummary(mealPlan, recipes, { includeIngredients = f
   });
 
   lines.push('');
-  lines.push('Open Larder to view or update the plan' + (appUrl ? `: ${appUrl}` : '.'));
+  lines.push(openLine);
   return lines.join('\n');
+}
+
+function weekStartIso(mealPlan) {
+  const week = mealPlan && mealPlan.weekStartIso;
+  if (week && /^\d{4}-\d{2}-\d{2}$/.test(week)) return week;
+  const now = new Date();
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+function weekStartDate(mealPlan) {
+  return addDays(weekStartIso(mealPlan), 0);
+}
+
+function emptyWeekEvent(mealPlan) {
+  const startDate = weekStartDate(mealPlan);
+  const endDate = new Date(startDate);
+  endDate.setDate(endDate.getDate() + 1);
+  const weekKey = weekStartIso(mealPlan);
+
+  return [
+    'BEGIN:VEVENT',
+    `UID:larder-${weekKey}-empty@larder.app`,
+    `DTSTAMP:${formatUtcStamp()}`,
+    `DTSTART;VALUE=DATE:${formatLocalDate(startDate)}`,
+    `DTEND;VALUE=DATE:${formatLocalDate(endDate)}`,
+    'SUMMARY:No meals planned yet',
+    'DESCRIPTION:This Larder Meal Calendar has no dinners scheduled yet. Open Larder to add meals and share an updated calendar.',
+    'TRANSP:TRANSPARENT',
+    'END:VEVENT'
+  ].join('\r\n');
 }
 
 export function buildWeekCalendar(mealPlan, recipes) {
@@ -100,7 +141,7 @@ export function buildWeekCalendar(mealPlan, recipes) {
     const dayRecipes = dayRecipesFor(mealPlan, recipeMap, dayKey);
     if (!dayRecipes.length) return;
 
-    const dateObj = addDays(mealPlan.weekStartIso, idx);
+    const dateObj = addDays(weekStartIso(mealPlan), idx);
     const title = `Dinner: ${dayRecipes.map((r) => r.name).join(' + ')}`;
     const lines = ['Planned in Larder.'];
     dayRecipes.forEach((r) => {
@@ -110,7 +151,7 @@ export function buildWeekCalendar(mealPlan, recipes) {
 
     events.push([
       'BEGIN:VEVENT',
-      `UID:larder-${mealPlan.weekStartIso}-${dayKey}@larder.app`,
+      `UID:larder-${weekStartIso(mealPlan)}-${dayKey}@larder.app`,
       `DTSTAMP:${formatUtcStamp()}`,
       `DTSTART:${formatLocalDateTime(dateObj, 18, 0)}`,
       `DTEND:${formatLocalDateTime(dateObj, 19, 0)}`,
@@ -120,12 +161,15 @@ export function buildWeekCalendar(mealPlan, recipes) {
     ].join('\r\n'));
   });
 
+  if (!events.length) events.push(emptyWeekEvent(mealPlan));
+
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//Larder//Meal Planner v0.1//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
+    'X-WR-CALNAME:Larder Meal Calendar',
     ...events,
     'END:VCALENDAR',
     ''
@@ -134,7 +178,6 @@ export function buildWeekCalendar(mealPlan, recipes) {
 
 export function weekPlanIcsFile(mealPlan, recipes) {
   const content = buildWeekCalendar(mealPlan, recipes);
-  if (!content.includes('BEGIN:VEVENT')) return null;
   const filename = weekIcsFilename(mealPlan);
   const blob = new Blob([content], { type: 'text/calendar;charset=utf-8' });
   const file = new File([blob], filename, { type: 'text/calendar' });
@@ -143,7 +186,6 @@ export function weekPlanIcsFile(mealPlan, recipes) {
 
 export function downloadWeekPlanIcs(mealPlan, recipes) {
   const packed = weekPlanIcsFile(mealPlan, recipes);
-  if (!packed) return 'empty';
 
   const url = URL.createObjectURL(packed.blob);
   const a = document.createElement('a');
@@ -158,7 +200,6 @@ export function downloadWeekPlanIcs(mealPlan, recipes) {
 
 export async function shareWeekPlan(mealPlan, recipes, appUrl = '') {
   const packed = weekPlanIcsFile(mealPlan, recipes);
-  if (!packed) return 'empty';
   if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') return 'unsupported';
 
   const text = buildWeekPlanSummary(mealPlan, recipes, { includeIngredients: false, appUrl });

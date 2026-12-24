@@ -81,6 +81,22 @@ export function parsePriceToCents(rawPrice) {
   return Math.round(n * 100);
 }
 
+/** Parse a shopper-typed price, ignoring currency symbols, commas, and spaces. */
+export function parsePriceInput(rawPrice) {
+  const cleaned = String(rawPrice ?? "").replace(/[$,\s]/g, "");
+  if (!cleaned) return null;
+  const n = parseFloat(cleaned);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(0, n);
+}
+
+/** Display a stored or typed price as `$X.XX`, or empty when blank. */
+export function formatPriceInput(rawPrice) {
+  const cents = parsePriceToCents(rawPrice);
+  if (cents === null) return "";
+  return formatCents(cents);
+}
+
 export function formatCents(cents) {
   const safe = Number.isFinite(cents) ? cents : 0;
   const sign = safe < 0 ? "-" : "";
