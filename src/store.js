@@ -1,10 +1,37 @@
-import { STARTER_RECIPES, STARTER_PANTRY } from './starterRecipes.js';
 import { createDefaultTaxSettings } from './cartTax.js';
 
 const STORAGE_KEY = 'larder_state_v2';
-const STARTER_RECIPE_IDS = new Set(STARTER_RECIPES.map((r) => r.id));
 const IDB_NAME = 'larder-db';
 const IDB_STORE = 'kv';
+
+// Built-in seed IDs from the old starter recipe book and pantry. Used only to
+// clear those defaults from browsers that already saved them.
+const STARTER_RECIPE_IDS = new Set([
+  'rec_taco_night',
+  'rec_garlic_butter_chicken_pasta',
+  'rec_sheet_pan_sausage',
+  'rec_slow_cooker_chili',
+  'rec_stir_fry_rice',
+  'rec_breakfast_for_dinner'
+]);
+const STARTER_PANTRY_IDS = new Set([
+  'pan_salt',
+  'pan_pepper',
+  'pan_olive_oil',
+  'pan_garlic_powder',
+  'pan_rice',
+  'pan_butter',
+  'pan_onion',
+  'pan_soy_sauce'
+]);
+const STARTER_RECIPE_NAMES = new Set([
+  'Weeknight Ground Beef Tacos',
+  'Garlic Butter Chicken Pasta',
+  'Sheet-Pan Sausage & Roasted Veggies',
+  'Hearty Weeknight Chili',
+  'Chicken & Veggie Stir-Fry Bowls',
+  'Breakfast-for-Dinner Scramble & Toast'
+]);
 
 export function getMondayIso(date = new Date()) {
   const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -14,24 +41,28 @@ export function getMondayIso(date = new Date()) {
   return d.toISOString().slice(0, 10);
 }
 
+function emptyMealPlanDays() {
+  return {
+    mon: [],
+    tue: [],
+    wed: [],
+    thu: [],
+    fri: [],
+    sat: [],
+    sun: []
+  };
+}
+
 export function createDefaultState() {
   const tax = createDefaultTaxSettings();
   return {
     schemaVersion: 2,
-    recipes: structuredClone(STARTER_RECIPES),
+    recipes: [],
     mealPlan: {
       weekStartIso: getMondayIso(),
-      days: {
-        mon: ['rec_taco_night'],
-        tue: [],
-        wed: ['rec_garlic_butter_chicken_pasta'],
-        thu: [],
-        fri: ['rec_breakfast_for_dinner'],
-        sat: [],
-        sun: []
-      }
+      days: emptyMealPlanDays()
     },
-    pantry: structuredClone(STARTER_PANTRY),
+    pantry: [],
     shoppingList: [],
     experiments: [], // Test Kitchen experiments (Experimenter's Lab)
     settings: {
@@ -42,6 +73,61 @@ export function createDefaultState() {
       locationOptOut: false
     }
   };
+}
+
+function isStarterRecipeEntry(recipe) {
+  if (!recipe || typeof recipe !== 'object') return false;
+  if (STARTER_RECIPE_IDS.has(recipe.id)) return true;
+  return recipe.isStarter === true;
+}
+
+function isStarterPantryEntry(item) {
+  return Boolean(item && STARTER_PANTRY_IDS.has(item.id));
+}
+
+function shoppingItemSources(item) {
+  if (!item || typeof item !== 'object') return [];
+  if (Array.isArray(item.sources) && item.sources.length) return item.sources;
+  if (Array.isArray(item.fromRecipes) && item.fromRecipes.length) return item.fromRecipes;
+  return [];
+}
+
+/**
+ * One-time cleanup of the old built-in starter recipes, pantry staples, and
+ * planner shopping items that came only from those starter meals. Custom
+ * recipes and items the shopper added themselves are left in place.
+ */
+function clearStarterSeedOnce(st) {
+  if (!st.settings || typeof st.settings !== 'object') {
+    st.settings = createDefaultState().settings;
+  }
+  if (st.settings.starterSeedCleared === true) return;
+
+  const removedRecipeIds = new Set();
+  st.recipes = (Array.isArray(st.recipes) ? st.recipes : []).filter((recipe) => {
+    if (!isStarterRecipeEntry(recipe)) return true;
+    if (recipe && recipe.id) removedRecipeIds.add(recipe.id);
+    return false;
+  });
+
+  st.pantry = (Array.isArray(st.pantry) ? st.pantry : []).filter((item) => !isStarterPantryEntry(item));
+
+  if (st.mealPlan && st.mealPlan.days && typeof st.mealPlan.days === 'object') {
+    for (const day of Object.keys(st.mealPlan.days)) {
+      const ids = Array.isArray(st.mealPlan.days[day]) ? st.mealPlan.days[day] : [];
+      st.mealPlan.days[day] = ids.filter((id) => !removedRecipeIds.has(id) && !STARTER_RECIPE_IDS.has(id));
+    }
+  }
+
+  st.shoppingList = (Array.isArray(st.shoppingList) ? st.shoppingList : []).filter((item) => {
+    if (!item || typeof item !== 'object') return false;
+    if (item.source !== 'planner') return true;
+    const sources = shoppingItemSources(item).map((name) => String(name || '').trim()).filter(Boolean);
+    if (!sources.length) return true;
+    return sources.some((name) => !STARTER_RECIPE_NAMES.has(name));
+  });
+
+  st.settings.starterSeedCleared = true;
 }
 
 function openIdb() {
@@ -89,9 +175,15 @@ async function readIdbMirror() {
 export function normalizeState(st) {
   if (!st || typeof st !== 'object') return createDefaultState();
   if (!Array.isArray(st.experiments)) st.experiments = [];
-  if (!Array.isArray(st.recipes)) st.recipes = structuredClone(STARTER_RECIPES);
-  if (!Array.isArray(st.pantry)) st.pantry = structuredClone(STARTER_PANTRY);
+  if (!Array.isArray(st.recipes)) st.recipes = [];
+  if (!Array.isArray(st.pantry)) st.pantry = [];
   if (!Array.isArray(st.shoppingList)) st.shoppingList = [];
+  if (!st.mealPlan || typeof st.mealPlan !== 'object') {
+    st.mealPlan = { weekStartIso: getMondayIso(), days: emptyMealPlanDays() };
+  }
+  if (!st.mealPlan.days || typeof st.mealPlan.days !== 'object') {
+    st.mealPlan.days = emptyMealPlanDays();
+  }
   if (!st.settings || typeof st.settings !== 'object') {
     st.settings = createDefaultState().settings;
   }
@@ -110,16 +202,12 @@ export function normalizeState(st) {
   if ('taxLookupEndpoint' in st.settings) {
     delete st.settings.taxLookupEndpoint;
   }
-  // Recipes saved before isStarter existed: built-in ids are starters, everything else is the user's own.
   for (const r of st.recipes) {
-    if (r && typeof r === 'object' && typeof r.isStarter !== 'boolean') {
-      r.isStarter = STARTER_RECIPE_IDS.has(r.id);
-    }
-    // Favorites: default false, keep an existing true/false choice.
     if (r && typeof r === 'object' && typeof r.isFavorite !== 'boolean') {
       r.isFavorite = false;
     }
   }
+  clearStarterSeedOnce(st);
   return st;
 }
 
@@ -127,7 +215,14 @@ function loadSync() {
   try {
     if (typeof localStorage !== 'undefined') {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return normalizeState(Object.assign(createDefaultState(), JSON.parse(raw)));
+      if (raw) {
+        const next = normalizeState(Object.assign(createDefaultState(), JSON.parse(raw)));
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        } catch (_) {}
+        writeIdbMirror(next);
+        return next;
+      }
     }
   } catch (_) {}
   return createDefaultState();

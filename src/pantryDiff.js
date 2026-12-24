@@ -195,33 +195,20 @@ export function computeRecipeAvailability(recipe, pantryItems) {
   };
 }
 
-/** True for built-in starter recipes; false for the user's own (created or promoted) recipes. */
-export function isStarterRecipe(recipe) {
-  if (!recipe) return false;
-  if (typeof recipe.isStarter === "boolean") return recipe.isStarter;
-  return /^rec_(taco_night|garlic_butter_chicken_pasta|sheet_pan_sausage|slow_cooker_chili|stir_fry_rice|breakfast_for_dinner)$/.test(String(recipe.id || ""));
-}
-
-/** Suggestion tier: 1 = favorite, 2 = user's own recipe, 3 = built-in starter. */
+/** Suggestion tier: 1 = favorite, 2 = any other saved recipe. */
 export function suggestionTier(recipe) {
   if (recipe && recipe.isFavorite === true) return 1;
-  return isStarterRecipe(recipe) ? 3 : 2;
+  return 2;
 }
 
 /**
  * "What Can I Make?" — score every recipe against current pantry stock and
  * return them best-first:
- *   1. favorites tier:
- *        Tier 1: isFavorite === true
- *        Tier 2: the rest of the user's own recipe book (!isStarter && !isFavorite)
- *        Tier 3: built-in starter recipes (isStarter && !isFavorite)
+ *   1. favorites first
  *   2. within each tier: readyToCook first
  *   3. fewest missingCount
  *   4. highest matchPercent
  *   5. alphabetical by recipe name
- *
- * A recipe counts as a starter when isStarter === true, or (for recipes saved
- * before isStarter existed) when its id is a built-in rec_* starter id.
  *
  * @returns {Array<{recipe: object, availability: ReturnType<typeof computeRecipeAvailability>}>}
  */

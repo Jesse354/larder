@@ -5,7 +5,7 @@ import {
   downloadWeekPlanIcs,
   shareWeekPlan
 } from './ics.js';
-import { diffMealPlanAgainstPantry, computeRecipeAvailability, suggestRecipesFromPantry, isStarterRecipe } from './pantryDiff.js';
+import { diffMealPlanAgainstPantry, computeRecipeAvailability, suggestRecipesFromPantry } from './pantryDiff.js';
 import {
   AISLE_CATEGORIES,
   isTaxVerificationDue,
@@ -81,7 +81,7 @@ function renderSuggestions(state) {
       : `<span class="avail-badge missing">Missing ${a.missingCount}: ${esc(a.missingNames.join(', '))}</span>`;
     return `<div class="suggest-item">
       <div class="suggest-info">
-        <div class="suggest-name">${esc(r.name)} <span class="origin-badge ${isStarterRecipe(r) ? 'starter' : 'own'}">${isStarterRecipe(r) ? 'Starter' : 'Your Recipe'}</span></div>
+        <div class="suggest-name">${esc(r.name)}</div>
         ${badge}
         <div class="muted suggest-meta">${a.inPantryCount}/${a.totalCount} in pantry · ${a.matchPercent}% match</div>
       </div>
@@ -151,6 +151,7 @@ function renderPlan(state) {
   const recipeMap = new Map(state.recipes.map((r) => [r.id, r]));
   const diff = diffMealPlanAgainstPantry(getMealPlanEntries(state.mealPlan), state.recipes, state.pantry);
 
+  const weekHasMeals = DAYS.some(([key]) => ((state.mealPlan.days && state.mealPlan.days[key]) || []).length > 0);
   const dayCards = DAYS.map(([key, label]) => {
     const ids = (state.mealPlan.days && state.mealPlan.days[key]) || [];
     const items = ids.map((id, idx) => {
@@ -161,17 +162,26 @@ function renderPlan(state) {
       </div>`;
     }).join('') || `<p class="muted">No meal planned yet.</p>`;
 
+    const picker = state.recipes.length
+      ? `<select id="pick-${key}" class="plan-recipe-pick">${recipeOpts}</select>
+          <button class="btn sm" data-action="add-meal" data-day="${key}">+ Add</button>`
+      : `<span class="muted">Add a recipe first</span>`;
+
     return `<div class="card">
       <div class="row">
         <h3>${label}</h3>
         <div class="row">
-          <select id="pick-${key}" class="plan-recipe-pick">${recipeOpts}</select>
-          <button class="btn sm" data-action="add-meal" data-day="${key}">+ Add</button>
+          ${picker}
         </div>
       </div>
       ${items}
     </div>`;
   }).join('');
+
+  const weekEmpty = weekHasMeals ? '' : `<div class="card empty-state">
+      <h3>Nothing on the menu yet</h3>
+      <p>Add a recipe, then drop dinners onto the week to build your pantry check and shopping list.</p>
+    </div>`;
 
   return `
     <div class="card">
@@ -187,6 +197,7 @@ function renderPlan(state) {
       </div>
       ${inviteNotice ? `<div class="suggest-notice" role="status">${esc(inviteNotice)}</div>` : ''}
     </div>
+    ${weekEmpty}
     ${dayCards}
   `;
 }
@@ -299,7 +310,7 @@ function renderRecipes(state) {
     const ingText = (r.ingredients || []).map((i) => `${i.qty} ${i.unit} ${i.name}`).join(', ');
     return `<div class="card">
       <div class="row">
-        <h3>${esc(r.name)} <span class="origin-badge ${isStarterRecipe(r) ? 'starter' : 'own'}">${isStarterRecipe(r) ? 'Starter' : 'Your Recipe'}</span></h3>
+        <h3>${esc(r.name)}</h3>
         <div class="row recipe-head-actions">
           <button type="button" class="fav-btn${r.isFavorite === true ? ' on' : ''}" data-action="toggle-favorite" data-id="${esc(r.id)}" aria-pressed="${r.isFavorite === true}" aria-label="${r.isFavorite === true ? 'Remove ' : 'Add '}${esc(r.name)}${r.isFavorite === true ? ' from' : ' to'} favorites" title="Favorite">${r.isFavorite === true ? '★' : '☆'}</button>
           <span class="status-pill" style="background:var(--surface-alt);color:var(--ink)">${avail.inPantryCount ?? avail.coveredCount}/${avail.totalCount ?? (avail.coveredCount + avail.missingCount)} in pantry</span>
@@ -312,7 +323,12 @@ function renderRecipes(state) {
       </div>
     </div>`;
   };
-  const list = state.recipes.map(recipeCard).join('');
+  const list = state.recipes.length
+    ? state.recipes.map(recipeCard).join('')
+    : `<div class="card empty-state">
+        <h3>Your recipe box is empty</h3>
+        <p>Add a go-to dinner with its ingredients to start planning meals and pantry checks.</p>
+      </div>`;
   const favoriteRecipes = state.recipes.filter((r) => r.isFavorite === true);
 
   const experiments = Array.isArray(state.experiments) ? state.experiments : [];
@@ -369,7 +385,10 @@ function renderPantry(state) {
       </label>
       <button class="btn ghost sm" data-action="delete-pantry" data-id="${esc(p.id)}">Remove</button>
     </div>
-  `).join('') || `<p class="muted">Your pantry is empty. Add staples you already have on hand.</p>`;
+  `).join('') || `<div class="empty-state">
+      <h3>Your pantry is empty</h3>
+      <p>Add staples you already have on hand so Larder stops putting them on your shopping list.</p>
+    </div>`;
 
   return `
     <div class="card">
@@ -425,7 +444,10 @@ function renderShop(state) {
     `).join('');
 
     return `<div class="card"><h3>${esc(g.label)}</h3>${rows}</div>`;
-  }).join('') || `<div class="card"><p class="muted">Shopping list is empty. Tap "Send Missing to Shop" from Plan or add an item below.</p></div>`;
+  }).join('') || `<div class="card empty-state">
+      <h3>Your shopping list is empty</h3>
+      <p>Sync missing ingredients from this week's meal plan, or add items manually before you head out.</p>
+    </div>`;
 
   const catOpts = AISLE_CATEGORIES.map((c) => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('');
 
@@ -490,7 +512,7 @@ function renderSettings(state) {
       <h3>Offline Data Backup</h3>
       <div class="row">
         <button class="btn ghost sm" data-action="export-json">Export JSON Backup</button>
-        <button class="btn ghost sm" data-action="reset-app">Reset Starter Data</button>
+        <button class="btn ghost sm" data-action="reset-app">Reset App Data</button>
       </div>
     </div>
   `;
@@ -833,7 +855,7 @@ function handleClick(e) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   } else if (action === 'reset-app') {
-    if (confirm('Reset Larder to starter recipes and pantry?')) {
+    if (confirm('Clear all recipes, pantry items, shopping list, and meal plan?')) {
       LarderStore.reset();
     }
   }

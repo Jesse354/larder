@@ -10,7 +10,6 @@ const APP_SHELL = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './src/units.js',
-  './src/starterRecipes.js',
   './src/pantryDiff.js',
   './src/cartTax.js',
   './src/icons.js',

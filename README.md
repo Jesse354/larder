@@ -9,6 +9,7 @@ Larder is a mobile-first, offline-first meal planning, pantry check, and live gr
 ## Core Features
 
 1. **Recipes & Weekly Meal Planner**
+   - Start with an empty recipe book, pantry, shopping list, and meal plan, then add your own dinners.
    - Save recipes with structured ingredients (quantity, unit, and grocery category).
    - Assign meals across the week and invite someone to the meal calendar by text, email, or a standard `.ics` file they can import into Apple Calendar, Google Calendar, or Outlook.
 
