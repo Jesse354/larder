@@ -29,6 +29,46 @@
     <button class="nav-btn" data-tab="settings"><span class="nav-icon"></span><span>Settings</span></button>
   </nav>
 
+  <div id="invite-sheet" class="sheet-backdrop" hidden>
+    <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="invite-sheet-title">
+      <div class="invite-sheet-head">
+        <h2 id="invite-sheet-title">Invite to Meal Calendar</h2>
+        <button type="button" class="btn ghost sm" data-action="close-invite" aria-label="Close invite options">Close</button>
+      </div>
+      <p class="muted">Send this week's dinners by text or email, or download a calendar file anyone can import.</p>
+      <div class="invite-options">
+        <a id="invite-sms" class="invite-option" data-action="invite-sms" href="#">
+          <span class="invite-option-icon" data-invite-icon="sms"></span>
+          <span>
+            <strong>Text Message (SMS)</strong>
+            <span class="muted">Opens Messages with this week's plan filled in.</span>
+          </span>
+        </a>
+        <a id="invite-email" class="invite-option" data-action="invite-email" href="#">
+          <span class="invite-option-icon" data-invite-icon="email"></span>
+          <span>
+            <strong>Email</strong>
+            <span class="muted">Opens Mail with the schedule and ingredients.</span>
+          </span>
+        </a>
+        <button type="button" class="invite-option" data-action="invite-download">
+          <span class="invite-option-icon" data-invite-icon="download"></span>
+          <span>
+            <strong>Download .ics Calendar File</strong>
+            <span class="muted">Import into Apple Calendar, Google Calendar, or Outlook.</span>
+          </span>
+        </button>
+        <button type="button" class="invite-option" data-action="invite-share" id="invite-share" hidden>
+          <span class="invite-option-icon" data-invite-icon="share"></span>
+          <span>
+            <strong>Share via Device…</strong>
+            <span class="muted">Use the phone's share sheet for the calendar file or plan text.</span>
+          </span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <script type="module" src="./src/app.js"></script>
 </body>
 </html>

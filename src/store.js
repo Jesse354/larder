@@ -36,7 +36,6 @@ export function createDefaultState() {
     experiments: [], // Test Kitchen experiments (Experimenter's Lab)
     settings: {
       ...tax,
-      partnerName: 'Camille',
       isPro: false
     }
   };
@@ -90,6 +89,9 @@ export function normalizeState(st) {
   if (!Array.isArray(st.recipes)) st.recipes = structuredClone(STARTER_RECIPES);
   if (!Array.isArray(st.pantry)) st.pantry = structuredClone(STARTER_PANTRY);
   if (!Array.isArray(st.shoppingList)) st.shoppingList = [];
+  if (st.settings && typeof st.settings === 'object' && 'partnerName' in st.settings) {
+    delete st.settings.partnerName;
+  }
   // Recipes saved before isStarter existed: built-in ids are starters, everything else is the user's own.
   for (const r of st.recipes) {
     if (r && typeof r === 'object' && typeof r.isStarter !== 'boolean') {
