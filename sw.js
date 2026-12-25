@@ -1,4 +1,4 @@
-const CACHE_NAME = 'larder-app-v0.1.11';
+const CACHE_NAME = 'larder-app-v0.1.12';
 const APP_SHELL = [
   './',
   './index.html',

@@ -7,7 +7,11 @@ import {
 
 const CACHE_TTL_SECONDS = 7 * 24 * 60 * 60;
 const ALLOWED_GITHUB_ORIGIN = 'https://jesse354.github.io';
+// grok-4.3 is the current vision-capable chat model (Text, Image → Text).
+// grok-4-fast-non-reasoning, the tax lookup model, redirects to grok-4.3.
+// grok-2-vision-1212 and grok-4 are retired / not current vision IDs.
 const DEFAULT_VISION_MODEL = 'grok-4.3';
+const XAI_VISION_TIMEOUT_MS = 25000;
 
 function jsonResponse(body, status, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
@@ -181,30 +185,43 @@ async function parseRecipeWithGrok(env, imageDataUrl) {
     'instructions should be an ordered list of short steps. notes and tags may be empty.'
   ].join(' ');
 
-  const resp = await fetch('https://api.x.ai/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${env.XAI_API_KEY}`
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.1,
-      messages: [
-        {
-          role: 'system',
-          content: 'You extract structured recipes from photos. Reply with only strict JSON and no extra text.'
-        },
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: prompt },
-            { type: 'image_url', image_url: { url: imageDataUrl, detail: 'high' } }
-          ]
-        }
-      ]
-    })
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), XAI_VISION_TIMEOUT_MS);
+  let resp;
+  try {
+    resp = await fetch('https://api.x.ai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${env.XAI_API_KEY}`
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model,
+        temperature: 0.1,
+        messages: [
+          {
+            role: 'system',
+            content: 'You extract structured recipes from photos. Reply with only strict JSON and no extra text.'
+          },
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: prompt },
+              { type: 'image_url', image_url: { url: imageDataUrl, detail: 'high' } }
+            ]
+          }
+        ]
+      })
+    });
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      throw new Error('Vision request timed out.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 
   const payload = await resp.json().catch(() => null);
   if (!resp.ok) {
@@ -246,10 +263,13 @@ async function handleParseRecipe(request, env) {
     if (err && err.code === 'UNREADABLE') {
       return jsonResponse({ error: err.message }, 422);
     }
+    const timedOut = err && /timed out/i.test(String(err.message || ''));
     return jsonResponse({
-      error: 'Could not scan that recipe photo. The vision service failed or the image was unreadable.',
+      error: timedOut
+        ? 'Recipe scan timed out. Try again with a clearer photo.'
+        : 'Could not scan that recipe photo. The vision service failed or the image was unreadable.',
       detail: err && err.message ? String(err.message) : 'Upstream request failed.'
-    }, 502);
+    }, timedOut ? 504 : 502);
   }
 }
 

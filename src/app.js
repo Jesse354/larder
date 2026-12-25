@@ -40,11 +40,14 @@ import {
 import {
   parseIngredientEditorText,
   parseInstructionEditorText,
-  normalizeTagsFromEditor
+  normalizeTagsFromEditor,
+  coercePrepMinutes
 } from './recipeParse.js';
 import {
+  abortRecipeScan,
   compressRecipeImage,
   parseRecipePhoto,
+  recipeScanErrorMessage,
   recipeToEditorFields
 } from './recipePhoto.js';
 
@@ -70,6 +73,7 @@ let livePriceEdit = null;
 let liveQtyEdit = null;
 let shopRenderLock = false;
 let recipeScanBusy = false;
+let recipeScanToken = 0;
 let recipeToastTimer = 0;
 
 /** Day "Add to Plan" targets: the chosen day, or the first day with no meals (else Monday). */
@@ -329,7 +333,8 @@ function renderRecipes(state) {
   const recipeCard = (r) => {
     const avail = computeRecipeAvailability(r, state.pantry);
     const ingText = (r.ingredients || []).map((i) => `${i.qty} ${i.unit} ${i.name}`).join(', ');
-    const timeBits = [`${esc(r.servings || 4)} servings`, `${esc(r.prepMinutes || 20)} min prep`];
+    const prepLabel = r.prepMinutes === '' || r.prepMinutes == null ? 20 : r.prepMinutes;
+    const timeBits = [`${esc(r.servings || 4)} servings`, `${esc(prepLabel)} min prep`];
     if (Number(r.cookMinutes) > 0) timeBits.push(`${esc(r.cookMinutes)} min cook`);
     const steps = Array.isArray(r.instructions) ? r.instructions.filter(Boolean) : [];
     const stepText = steps.length
@@ -852,7 +857,7 @@ function fillRecipeEditor(fields = {}) {
   };
   setVal('rec-name', fields.name || '');
   setVal('rec-servings', fields.servings || 4);
-  setVal('rec-prep', fields.prepMinutes || 25);
+  setVal('rec-prep', coercePrepMinutes(fields.prepMinutes, 25));
   setVal('rec-cook', fields.cookMinutes || '');
   setVal('rec-ings', fields.ingredients || '');
   setVal('rec-steps', fields.instructions || '');
@@ -870,9 +875,16 @@ function openRecipeSheet({ title, lead, fields } = {}) {
   if (leadEl) leadEl.textContent = lead || 'Review the details, then save this recipe to your library.';
   fillRecipeEditor(fields || {});
   setRecipeScanStatus(false);
+  const toast = document.getElementById('recipe-toast');
+  if (toast) toast.hidden = true;
   sheet.hidden = false;
   const name = document.getElementById('rec-name');
   if (name) name.focus();
+}
+
+function setRecipeScanRetryVisible(visible) {
+  const retry = document.getElementById('recipe-scan-retry');
+  if (retry) retry.hidden = !visible;
 }
 
 function closeRecipeSheet() {
@@ -880,12 +892,24 @@ function closeRecipeSheet() {
   if (sheet) sheet.hidden = true;
   setRecipeScanStatus(false);
   setRecipeFormError('');
+  setRecipeScanRetryVisible(false);
+}
+
+function cancelRecipeScanAndClose() {
+  recipeScanToken += 1;
+  abortRecipeScan();
+  closeRecipeSheet();
 }
 
 function startRecipePhotoPick() {
   if (recipeScanBusy) return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    showRecipeToast('You appear to be offline. Connect to scan a recipe photo, or add the recipe by hand.');
+    const message = 'You appear to be offline. Connect to scan a recipe photo, or add the recipe by hand.';
+    if (recipeSheetIsOpen()) {
+      setRecipeFormError(message);
+      setRecipeScanRetryVisible(true);
+    }
+    showRecipeToast(message);
     return;
   }
   const input = recipePhotoInput();
@@ -894,27 +918,59 @@ function startRecipePhotoPick() {
   input.click();
 }
 
+function recipeSheetIsOpen() {
+  const sheet = recipeSheetEl();
+  return Boolean(sheet && !sheet.hidden);
+}
+
 async function handleRecipePhotoSelected(file) {
   if (!file) return;
-  openRecipeSheet({
-    title: 'Scan Recipe Photo',
-    lead: 'Reading the recipe from your photo…',
-    fields: {}
-  });
+  const token = ++recipeScanToken;
+  const sheetWasOpen = recipeSheetIsOpen();
+  if (!sheetWasOpen) {
+    openRecipeSheet({
+      title: 'Scan Recipe Photo',
+      lead: 'Reading the recipe from your photo…',
+      fields: {}
+    });
+  } else {
+    const titleEl = document.getElementById('recipe-sheet-title');
+    const leadEl = document.getElementById('recipe-sheet-lead');
+    if (titleEl) titleEl.textContent = 'Scan Recipe Photo';
+    if (leadEl) leadEl.textContent = 'Reading the recipe from your photo…';
+    setRecipeFormError('');
+    setRecipeScanRetryVisible(false);
+  }
   setRecipeScanStatus(true, 'Scanning recipe photo…');
   try {
     const imageDataUrl = await compressRecipeImage(file);
+    if (token !== recipeScanToken) return;
     const recipe = await parseRecipePhoto(imageDataUrl);
+    if (token !== recipeScanToken) return;
     fillRecipeEditor(recipeToEditorFields(recipe));
     const titleEl = document.getElementById('recipe-sheet-title');
     const leadEl = document.getElementById('recipe-sheet-lead');
     if (titleEl) titleEl.textContent = 'Review Scanned Recipe';
     if (leadEl) leadEl.textContent = 'Check each line, edit anything that looks off, then tap Save Recipe.';
+    setRecipeScanRetryVisible(false);
   } catch (err) {
-    closeRecipeSheet();
-    showRecipeToast((err && err.message) || 'Could not scan that recipe photo. Try a clearer picture, or add the recipe by hand.');
+    if (token !== recipeScanToken) return;
+    if (err && err.code === 'SCAN_CANCELED') return;
+    const message = recipeScanErrorMessage(err);
+    if (!recipeSheetIsOpen()) {
+      openRecipeSheet({
+        title: 'Add Recipe',
+        lead: 'The photo could not be read. Your typed details are still here if you had any, or retry the scan.',
+        fields: {}
+      });
+    }
+    const leadEl = document.getElementById('recipe-sheet-lead');
+    if (leadEl) leadEl.textContent = 'The photo could not be read. Your edits are still here — retry the scan or finish typing the recipe.';
+    setRecipeFormError(message);
+    setRecipeScanRetryVisible(true);
+    showRecipeToast(message);
   } finally {
-    setRecipeScanStatus(false);
+    if (token === recipeScanToken) setRecipeScanStatus(false);
     const input = recipePhotoInput();
     if (input) input.value = '';
   }
@@ -969,7 +1025,7 @@ function navigate(tab) {
   if (!TABS.includes(tab)) tab = 'plan';
   currentTab = tab;
   closeInviteSheet();
-  closeRecipeSheet();
+  cancelRecipeScanAndClose();
   if (location.hash !== `#${tab}`) {
     history.replaceState(null, '', `#${tab}`);
   }
@@ -979,7 +1035,7 @@ function navigate(tab) {
 function handleClick(e) {
   const recipeSheet = recipeSheetEl();
   if (recipeSheet && !recipeSheet.hidden && e.target === recipeSheet) {
-    if (!recipeScanBusy) closeRecipeSheet();
+    cancelRecipeScanAndClose();
     return;
   }
 
@@ -998,14 +1054,14 @@ function handleClick(e) {
     return;
   }
   if (action === 'close-recipe-sheet') {
-    if (!recipeScanBusy) closeRecipeSheet();
+    cancelRecipeScanAndClose();
     return;
   }
   if (action === 'open-add-recipe') {
     openRecipeSheet();
     return;
   }
-  if (action === 'scan-recipe-photo') {
+  if (action === 'scan-recipe-photo' || action === 'retry-recipe-scan') {
     startRecipePhotoPick();
     return;
   }
@@ -1168,7 +1224,7 @@ function handleClick(e) {
       return;
     }
     const servings = Math.max(1, Math.round(Number((document.getElementById('rec-servings') || {}).value) || 4));
-    const prepMinutes = Math.max(0, Math.round(Number((document.getElementById('rec-prep') || {}).value) || 25));
+    const prepMinutes = coercePrepMinutes((document.getElementById('rec-prep') || {}).value, 25);
     const cookRaw = ((document.getElementById('rec-cook') || {}).value || '').trim();
     const cookMinutes = cookRaw === '' ? null : Math.max(0, Math.round(Number(cookRaw) || 0));
     const ingredients = parseIngredientEditorText(rawIngs);
@@ -1391,7 +1447,7 @@ function bootstrap() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeInviteSheet();
-      if (!recipeScanBusy) closeRecipeSheet();
+      cancelRecipeScanAndClose();
     }
   });
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  coercePrepMinutes,
   extractChatText,
   formatIngredientLines,
   formatInstructionLines,
@@ -12,6 +13,7 @@ import {
   parseQuantity,
   validateImageDataUrl
 } from '../src/recipeParse.js';
+import { recipeScanErrorMessage, recipeToEditorFields } from '../src/recipePhoto.js';
 import { computeRecipeAvailability } from '../src/pantryDiff.js';
 import { normalizeUnit } from '../src/units.js';
 
@@ -187,6 +189,33 @@ check('extracts chat completion text from string or content parts', () => {
     extractChatText({ choices: [{ message: { content: [{ type: 'text', text: '{"name":"Soup"}' }] } }] }),
     '{"name":"Soup"}'
   );
+});
+
+check('preserves 0 prep minutes instead of falling back to 25', () => {
+  assert.equal(coercePrepMinutes(0, 25), 0);
+  assert.equal(coercePrepMinutes('0', 25), 0);
+  assert.equal(coercePrepMinutes('', 25), 25);
+  assert.equal(coercePrepMinutes(null, 25), 25);
+  const parsed = normalizeParsedRecipe({
+    name: 'No-cook salsa',
+    prepMinutes: 0,
+    ingredients: ['1 cup tomato']
+  });
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.recipe.prepMinutes, 0);
+  assert.equal(recipeToEditorFields(parsed.recipe).prepMinutes, 0);
+});
+
+check('maps timeout and cancel abort errors to clear scan messages', () => {
+  const timeout = new Error('Recipe scan timed out. Check your connection and try again.');
+  timeout.name = 'AbortError';
+  timeout.code = 'SCAN_TIMEOUT';
+  assert.match(recipeScanErrorMessage(timeout), /timed out/i);
+
+  const canceled = new Error('Scan canceled.');
+  canceled.name = 'AbortError';
+  canceled.code = 'SCAN_CANCELED';
+  assert.equal(recipeScanErrorMessage(canceled), 'Scan canceled.');
 });
 
 check('round-trips editor ingredient and instruction text', () => {
