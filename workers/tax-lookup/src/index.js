@@ -1,5 +1,13 @@
+import {
+  extractChatText,
+  normalizeParsedRecipe,
+  parseModelJson as parseRecipeModelJson,
+  validateImageDataUrl
+} from '../../../src/recipeParse.js';
+
 const CACHE_TTL_SECONDS = 7 * 24 * 60 * 60;
 const ALLOWED_GITHUB_ORIGIN = 'https://jesse354.github.io';
+const DEFAULT_VISION_MODEL = 'grok-4.3';
 
 function jsonResponse(body, status, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
@@ -157,6 +165,94 @@ async function lookupWithGrok(env, city, state, postalCode) {
   return parsed;
 }
 
+async function parseRecipeWithGrok(env, imageDataUrl) {
+  const model = String(env.XAI_VISION_MODEL || DEFAULT_VISION_MODEL).trim() || DEFAULT_VISION_MODEL;
+  const prompt = [
+    'Read the recipe in this photo. It may be printed or handwritten.',
+    'Extract only what is visible. Do not invent ingredients or steps.',
+    'If the photo is not a recipe or is too blurry to read, return {"unreadable":true}.',
+    'Otherwise return ONLY strict JSON with this exact shape and no markdown:',
+    '{"name": string, "servings": number, "prepMinutes": number|null, "cookMinutes": number|null, "ingredients": [{"qty": number, "unit": string, "name": string, "category": string}], "instructions": [string], "notes": string, "tags": [string]}',
+    'Use Larder ingredient units such as each, lb, oz, cup, tbsp, tsp, can, pkg, bag, clove.',
+    'Convert handwritten fractions to decimals, for example 1/2 -> 0.5 and 1 1/2 -> 1.5.',
+    'For compound package sizes like "1 can (14.5 oz)", keep qty 1 and unit can, and put only the food in name.',
+    'category must be one of: produce, meat, dairy, bakery, pantry, frozen, household, other.',
+    'If a quantity is missing, use 1. If a unit is missing, use each.',
+    'instructions should be an ordered list of short steps. notes and tags may be empty.'
+  ].join(' ');
+
+  const resp = await fetch('https://api.x.ai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${env.XAI_API_KEY}`
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.1,
+      messages: [
+        {
+          role: 'system',
+          content: 'You extract structured recipes from photos. Reply with only strict JSON and no extra text.'
+        },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: prompt },
+            { type: 'image_url', image_url: { url: imageDataUrl, detail: 'high' } }
+          ]
+        }
+      ]
+    })
+  });
+
+  const payload = await resp.json().catch(() => null);
+  if (!resp.ok) {
+    const detail = payload && (payload.error?.message || payload.error || payload.message);
+    throw new Error(detail ? String(detail) : `xAI request failed (${resp.status})`);
+  }
+
+  const parsed = parseRecipeModelJson(extractChatText(payload) || extractOutputText(payload));
+  const normalized = normalizeParsedRecipe(parsed);
+  if (!normalized.ok) {
+    const err = new Error(normalized.error);
+    err.code = 'UNREADABLE';
+    throw err;
+  }
+  return normalized.recipe;
+}
+
+async function handleParseRecipe(request, env) {
+  if (!env.XAI_API_KEY) {
+    return jsonResponse({ error: 'Recipe scanning is not configured on this worker. XAI_API_KEY is missing.' }, 503);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch (_) {
+    return jsonResponse({ error: 'Request body must be JSON with { imageDataUrl }.' }, 400);
+  }
+
+  const checked = validateImageDataUrl(body && body.imageDataUrl);
+  if (!checked.ok) {
+    return jsonResponse({ error: checked.error }, 400);
+  }
+
+  try {
+    const recipe = await parseRecipeWithGrok(env, checked.dataUrl);
+    return jsonResponse({ recipe }, 200);
+  } catch (err) {
+    if (err && err.code === 'UNREADABLE') {
+      return jsonResponse({ error: err.message }, 422);
+    }
+    return jsonResponse({
+      error: 'Could not scan that recipe photo. The vision service failed or the image was unreadable.',
+      detail: err && err.message ? String(err.message) : 'Upstream request failed.'
+    }, 502);
+  }
+}
+
 async function handleTaxRate(request, env) {
   if (!env.XAI_API_KEY) {
     return jsonResponse({ error: 'XAI_API_KEY is not configured on this worker.' }, 503);
@@ -221,12 +317,18 @@ export default {
 
     const url = new URL(request.url);
     const isTaxPath = url.pathname === '/' || url.pathname === '/tax-rate' || url.pathname.endsWith('/tax-rate');
+    const isParsePath = url.pathname === '/parse-recipe' || url.pathname.endsWith('/parse-recipe');
+
+    if (request.method === 'POST' && isParsePath) {
+      const response = await handleParseRecipe(request, env);
+      return withCors(response, request, env);
+    }
 
     if (request.method === 'POST' && isTaxPath) {
       const response = await handleTaxRate(request, env);
       return withCors(response, request, env);
     }
 
-    return withCors(jsonResponse({ error: 'Use POST /tax-rate with { city, state, postalCode }.' }, 405), request, env);
+    return withCors(jsonResponse({ error: 'Use POST /tax-rate with { city, state, postalCode } or POST /parse-recipe with { imageDataUrl }.' }, 405), request, env);
   }
 };

@@ -37,6 +37,16 @@ import {
   formatCurrencyFromState,
   reconcileCurrencyInput
 } from './currencyInput.js';
+import {
+  parseIngredientEditorText,
+  parseInstructionEditorText,
+  normalizeTagsFromEditor
+} from './recipeParse.js';
+import {
+  compressRecipeImage,
+  parseRecipePhoto,
+  recipeToEditorFields
+} from './recipePhoto.js';
 
 const DAYS = [
   ['mon', 'Monday'],
@@ -59,6 +69,8 @@ let shopAddDraft = { name: '', category: '' };
 let livePriceEdit = null;
 let liveQtyEdit = null;
 let shopRenderLock = false;
+let recipeScanBusy = false;
+let recipeToastTimer = 0;
 
 /** Day "Add to Plan" targets: the chosen day, or the first day with no meals (else Monday). */
 function resolveSuggestDay(state) {
@@ -317,6 +329,13 @@ function renderRecipes(state) {
   const recipeCard = (r) => {
     const avail = computeRecipeAvailability(r, state.pantry);
     const ingText = (r.ingredients || []).map((i) => `${i.qty} ${i.unit} ${i.name}`).join(', ');
+    const timeBits = [`${esc(r.servings || 4)} servings`, `${esc(r.prepMinutes || 20)} min prep`];
+    if (Number(r.cookMinutes) > 0) timeBits.push(`${esc(r.cookMinutes)} min cook`);
+    const steps = Array.isArray(r.instructions) ? r.instructions.filter(Boolean) : [];
+    const stepText = steps.length
+      ? `<ol class="recipe-steps">${steps.slice(0, 4).map((step) => `<li>${esc(step)}</li>`).join('')}${steps.length > 4 ? `<li class="muted">+${steps.length - 4} more step(s)</li>` : ''}</ol>`
+      : '';
+    const notesText = r.notes ? `<p class="muted recipe-notes">${esc(r.notes)}</p>` : '';
     return `<div class="card">
       <div class="row">
         <h3>${esc(r.name)}</h3>
@@ -325,8 +344,10 @@ function renderRecipes(state) {
           <span class="status-pill" style="background:var(--surface-alt);color:var(--ink)">${avail.inPantryCount ?? avail.coveredCount}/${avail.totalCount ?? (avail.coveredCount + avail.missingCount)} in pantry</span>
         </div>
       </div>
-      <div class="muted">${esc(r.servings || 4)} servings · ${esc(r.prepMinutes || 20)} min</div>
+      <div class="muted">${timeBits.join(' · ')}</div>
       <p style="margin:8px 0;font-size:.9rem">${esc(ingText || 'No ingredients listed.')}</p>
+      ${stepText}
+      ${notesText}
       <div class="row">
         <button class="btn ghost sm" data-action="delete-recipe" data-id="${esc(r.id)}">${Icons.trash(14)} Delete</button>
       </div>
@@ -336,7 +357,7 @@ function renderRecipes(state) {
     ? state.recipes.map(recipeCard).join('')
     : `<div class="card empty-state">
         <h3>Your recipe box is empty</h3>
-        <p>Add a go-to dinner with its ingredients to start planning meals and pantry checks.</p>
+        <p>Add a go-to dinner with its ingredients, or scan a photo of a printed or handwritten recipe.</p>
       </div>`;
   const favoriteRecipes = state.recipes.filter((r) => r.isFavorite === true);
 
@@ -370,14 +391,16 @@ function renderRecipes(state) {
   return `
     ${toggle}
     ${renderSuggestions(state)}
-    <div class="card">
-      <h2>Add Recipe</h2>
-      <label>Recipe Name</label>
-      <input id="rec-name" placeholder="e.g., Chicken Stir Fry"/>
-      <label>Ingredients (one per line: qty unit name)</label>
-      <textarea id="rec-ings" rows="3" placeholder="1 lb Chicken breast&#10;2 cup Broccoli&#10;3 tbsp Soy sauce"></textarea>
-      <div style="margin-top:10px">
-        <button class="btn" data-action="create-recipe">${Icons.plus(15)} Save Recipe</button>
+    <div class="card recipe-library-head">
+      <div class="row">
+        <div>
+          <h2>Recipe Library</h2>
+          <div class="muted">Add a dinner by hand, or scan a photo of a printed or handwritten recipe.</div>
+        </div>
+        <div class="recipe-library-actions">
+          <button type="button" class="btn sm" data-action="open-add-recipe">${Icons.plus(15)} Add Recipe</button>
+          <button type="button" class="btn accent sm" data-action="scan-recipe-photo">${Icons.camera(15)} Scan Photo</button>
+        </div>
       </div>
     </div>
     ${list}
@@ -777,6 +800,126 @@ function appUrl() {
   }
 }
 
+function recipeSheetEl() {
+  return document.getElementById('recipe-sheet');
+}
+
+function recipePhotoInput() {
+  return document.getElementById('recipe-photo-input');
+}
+
+function showRecipeToast(message) {
+  const toast = document.getElementById('recipe-toast');
+  if (!toast) return;
+  toast.textContent = message;
+  toast.hidden = false;
+  clearTimeout(recipeToastTimer);
+  recipeToastTimer = setTimeout(() => {
+    toast.hidden = true;
+  }, 4600);
+}
+
+function setRecipeFormError(message) {
+  const errorEl = document.getElementById('recipe-form-error');
+  if (!errorEl) return;
+  if (!message) {
+    errorEl.hidden = true;
+    errorEl.textContent = '';
+    return;
+  }
+  errorEl.hidden = false;
+  errorEl.textContent = message;
+}
+
+function setRecipeScanStatus(busy, message) {
+  const status = document.getElementById('recipe-scan-status');
+  const form = document.getElementById('recipe-sheet-form');
+  recipeScanBusy = Boolean(busy);
+  if (status) {
+    status.hidden = !busy;
+    status.textContent = message || 'Scanning recipe photo…';
+  }
+  if (form) form.classList.toggle('is-scanning', Boolean(busy));
+  document.querySelectorAll('[data-action="scan-recipe-photo"], [data-action="create-recipe"], [data-action="open-add-recipe"]').forEach((btn) => {
+    btn.disabled = Boolean(busy);
+  });
+}
+
+function fillRecipeEditor(fields = {}) {
+  const setVal = (id, value) => {
+    const el = document.getElementById(id);
+    if (el) el.value = value == null ? '' : String(value);
+  };
+  setVal('rec-name', fields.name || '');
+  setVal('rec-servings', fields.servings || 4);
+  setVal('rec-prep', fields.prepMinutes || 25);
+  setVal('rec-cook', fields.cookMinutes || '');
+  setVal('rec-ings', fields.ingredients || '');
+  setVal('rec-steps', fields.instructions || '');
+  setVal('rec-notes', fields.notes || '');
+  setVal('rec-tags', fields.tags || '');
+  setRecipeFormError('');
+}
+
+function openRecipeSheet({ title, lead, fields } = {}) {
+  const sheet = recipeSheetEl();
+  if (!sheet) return;
+  const titleEl = document.getElementById('recipe-sheet-title');
+  const leadEl = document.getElementById('recipe-sheet-lead');
+  if (titleEl) titleEl.textContent = title || 'Add Recipe';
+  if (leadEl) leadEl.textContent = lead || 'Review the details, then save this recipe to your library.';
+  fillRecipeEditor(fields || {});
+  setRecipeScanStatus(false);
+  sheet.hidden = false;
+  const name = document.getElementById('rec-name');
+  if (name) name.focus();
+}
+
+function closeRecipeSheet() {
+  const sheet = recipeSheetEl();
+  if (sheet) sheet.hidden = true;
+  setRecipeScanStatus(false);
+  setRecipeFormError('');
+}
+
+function startRecipePhotoPick() {
+  if (recipeScanBusy) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    showRecipeToast('You appear to be offline. Connect to scan a recipe photo, or add the recipe by hand.');
+    return;
+  }
+  const input = recipePhotoInput();
+  if (!input) return;
+  input.value = '';
+  input.click();
+}
+
+async function handleRecipePhotoSelected(file) {
+  if (!file) return;
+  openRecipeSheet({
+    title: 'Scan Recipe Photo',
+    lead: 'Reading the recipe from your photo…',
+    fields: {}
+  });
+  setRecipeScanStatus(true, 'Scanning recipe photo…');
+  try {
+    const imageDataUrl = await compressRecipeImage(file);
+    const recipe = await parseRecipePhoto(imageDataUrl);
+    fillRecipeEditor(recipeToEditorFields(recipe));
+    const titleEl = document.getElementById('recipe-sheet-title');
+    const leadEl = document.getElementById('recipe-sheet-lead');
+    if (titleEl) titleEl.textContent = 'Review Scanned Recipe';
+    if (leadEl) leadEl.textContent = 'Check each line, edit anything that looks off, then tap Save Recipe.';
+  } catch (err) {
+    closeRecipeSheet();
+    showRecipeToast((err && err.message) || 'Could not scan that recipe photo. Try a clearer picture, or add the recipe by hand.');
+  } finally {
+    setRecipeScanStatus(false);
+    const input = recipePhotoInput();
+    if (input) input.value = '';
+  }
+}
+
 function inviteSheetEl() {
   return document.getElementById('invite-sheet');
 }
@@ -826,6 +969,7 @@ function navigate(tab) {
   if (!TABS.includes(tab)) tab = 'plan';
   currentTab = tab;
   closeInviteSheet();
+  closeRecipeSheet();
   if (location.hash !== `#${tab}`) {
     history.replaceState(null, '', `#${tab}`);
   }
@@ -833,6 +977,12 @@ function navigate(tab) {
 }
 
 function handleClick(e) {
+  const recipeSheet = recipeSheetEl();
+  if (recipeSheet && !recipeSheet.hidden && e.target === recipeSheet) {
+    if (!recipeScanBusy) closeRecipeSheet();
+    return;
+  }
+
   const sheet = inviteSheetEl();
   if (sheet && !sheet.hidden && e.target === sheet) {
     closeInviteSheet();
@@ -845,6 +995,18 @@ function handleClick(e) {
 
   if (action === 'close-invite') {
     closeInviteSheet();
+    return;
+  }
+  if (action === 'close-recipe-sheet') {
+    if (!recipeScanBusy) closeRecipeSheet();
+    return;
+  }
+  if (action === 'open-add-recipe') {
+    openRecipeSheet();
+    return;
+  }
+  if (action === 'scan-recipe-photo') {
+    startRecipePhotoPick();
     return;
   }
   if (action === 'invite-calendar') {
@@ -998,19 +1160,39 @@ function handleClick(e) {
     syncMissingToShoppingList();
     navigate('shop');
   } else if (action === 'create-recipe') {
-    const name = (document.getElementById('rec-name').value || '').trim();
-    const rawIngs = (document.getElementById('rec-ings').value || '').trim();
-    if (!name) return;
-    const ingredients = rawIngs.split('\n').filter(Boolean).map((line) => {
-      const parts = line.trim().split(/\s+/);
-      const qty = parseFloat(parts[0]) || 1;
-      const unit = parts.length >= 3 ? parts[1] : 'each';
-      const ingName = parts.length >= 3 ? parts.slice(2).join(' ') : parts.slice(1).join(' ') || line.trim();
-      return { name: ingName, qty, unit, category: 'pantry' };
-    });
+    if (recipeScanBusy) return;
+    const name = ((document.getElementById('rec-name') || {}).value || '').trim();
+    const rawIngs = ((document.getElementById('rec-ings') || {}).value || '').trim();
+    if (!name) {
+      setRecipeFormError('Add a recipe name before saving.');
+      return;
+    }
+    const servings = Math.max(1, Math.round(Number((document.getElementById('rec-servings') || {}).value) || 4));
+    const prepMinutes = Math.max(0, Math.round(Number((document.getElementById('rec-prep') || {}).value) || 25));
+    const cookRaw = ((document.getElementById('rec-cook') || {}).value || '').trim();
+    const cookMinutes = cookRaw === '' ? null : Math.max(0, Math.round(Number(cookRaw) || 0));
+    const ingredients = parseIngredientEditorText(rawIngs);
+    const instructions = parseInstructionEditorText((document.getElementById('rec-steps') || {}).value || '');
+    const notes = ((document.getElementById('rec-notes') || {}).value || '').trim();
+    const tags = normalizeTagsFromEditor((document.getElementById('rec-tags') || {}).value || '');
     LarderStore.update((s) => {
-      s.recipes.push({ id: LarderStore.uid('rec'), name, servings: 4, prepMinutes: 25, notes: '', ingredients, isStarter: false, isFavorite: false });
+      const recipe = {
+        id: LarderStore.uid('rec'),
+        name,
+        servings,
+        prepMinutes,
+        notes,
+        ingredients,
+        instructions,
+        tags,
+        isStarter: false,
+        isFavorite: false
+      };
+      if (cookMinutes) recipe.cookMinutes = cookMinutes;
+      s.recipes.push(recipe);
     });
+    closeRecipeSheet();
+    showRecipeToast(`Saved ${name} to your Recipe Library.`);
   } else if (action === 'delete-recipe') {
     LarderStore.update((s) => {
       s.recipes = s.recipes.filter((r) => r.id !== btn.dataset.id);
@@ -1195,8 +1377,22 @@ function bootstrap() {
   fillInviteIcons();
   const sheet = inviteSheetEl();
   if (sheet) sheet.addEventListener('click', handleClick);
+  const recipeSheet = recipeSheetEl();
+  if (recipeSheet) recipeSheet.addEventListener('click', handleClick);
+  const scanBtn = document.getElementById('recipe-sheet-scan-btn');
+  if (scanBtn) scanBtn.innerHTML = `${Icons.camera(15)} Scan Photo`;
+  const photoInput = recipePhotoInput();
+  if (photoInput) {
+    photoInput.addEventListener('change', () => {
+      const file = photoInput.files && photoInput.files[0];
+      handleRecipePhotoSelected(file);
+    });
+  }
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeInviteSheet();
+    if (e.key === 'Escape') {
+      closeInviteSheet();
+      if (!recipeScanBusy) closeRecipeSheet();
+    }
   });
 
   LarderStore.subscribe(render);
