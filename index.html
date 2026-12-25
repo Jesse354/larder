@@ -29,6 +29,33 @@
   </nav>
 
   <input id="recipe-photo-input" type="file" accept="image/*" hidden />
+  <input id="recipe-camera-fallback-input" type="file" accept="image/*" capture="environment" hidden />
+
+  <div id="recipe-camera-sheet" class="sheet-backdrop recipe-camera-sheet" hidden>
+    <div class="sheet-panel recipe-camera-panel" role="dialog" aria-modal="true" aria-labelledby="recipe-camera-title">
+      <div class="invite-sheet-head">
+        <h2 id="recipe-camera-title">Take Photo</h2>
+        <button type="button" class="btn ghost sm" data-action="close-recipe-camera" aria-label="Close camera">Close</button>
+      </div>
+      <p class="muted" id="recipe-camera-lead">Point the camera at the recipe, then tap Snap Photo.</p>
+      <div id="recipe-camera-live">
+        <div class="recipe-camera-frame">
+          <video id="recipe-camera-video" playsinline autoplay muted></video>
+        </div>
+        <button type="button" class="btn accent recipe-camera-shutter" data-action="snap-recipe-photo">Snap Photo</button>
+      </div>
+      <div id="recipe-camera-fallback" hidden>
+        <p id="recipe-camera-error" class="location-form-error"></p>
+        <div class="recipe-camera-fallback-actions">
+          <button type="button" class="btn" data-action="use-device-camera">Use Device Camera</button>
+          <button type="button" class="btn ghost" data-action="upload-recipe-photo">Upload Photo</button>
+        </div>
+      </div>
+      <div class="recipe-camera-footer">
+        <button type="button" class="btn ghost" data-action="upload-recipe-photo">Upload Photo</button>
+      </div>
+    </div>
+  </div>
 
   <div id="recipe-sheet" class="sheet-backdrop recipe-sheet" hidden>
     <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="recipe-sheet-title">
@@ -67,7 +94,8 @@
           <p id="recipe-form-error" class="location-form-error" hidden></p>
           <button type="button" class="btn ghost sm" id="recipe-scan-retry" data-action="retry-recipe-scan" hidden>Retry Scan</button>
           <div class="recipe-sheet-action-row">
-            <button type="button" class="btn ghost" data-action="scan-recipe-photo" id="recipe-sheet-scan-btn">Scan Photo</button>
+            <button type="button" class="btn accent" data-action="take-recipe-photo" id="recipe-sheet-scan-btn">Take Photo</button>
+            <button type="button" class="btn ghost" data-action="upload-recipe-photo">Upload Photo</button>
             <button type="button" class="btn" data-action="create-recipe">Save Recipe</button>
           </div>
         </div>
