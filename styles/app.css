@@ -489,7 +489,44 @@ label {
   font-size: 0.88rem;
 }
 .recipe-notes { margin: 0 0 8px; }
-#recipe-photo-input { display: none; }
+#recipe-photo-input,
+#recipe-camera-fallback-input { display: none; }
+.recipe-camera-sheet { z-index: 85; }
+.recipe-camera-panel { padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)); }
+.recipe-camera-frame {
+  width: 100%;
+  max-height: min(58dvh, 520px);
+  background: #111;
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#recipe-camera-video {
+  display: block;
+  width: 100%;
+  height: min(58dvh, 520px);
+  object-fit: cover;
+  background: #111;
+}
+.recipe-camera-shutter {
+  width: 100%;
+  margin-top: 12px;
+  min-height: 48px;
+}
+.recipe-camera-fallback-actions,
+.recipe-camera-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+.recipe-camera-fallback-actions .btn,
+.recipe-camera-footer .btn { width: 100%; }
+.recipe-camera-footer[hidden] { display: none; }
+#recipe-camera-live[hidden],
+#recipe-camera-fallback[hidden] { display: none; }
 .suggest-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 
 #invite-sheet.sheet-backdrop {

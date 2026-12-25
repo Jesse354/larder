@@ -50,6 +50,12 @@ import {
   recipeScanErrorMessage,
   recipeToEditorFields
 } from './recipePhoto.js';
+import {
+  canvasToJpegFile,
+  captureVideoFrame,
+  startRecipeCamera,
+  stopMediaStream
+} from './recipeCamera.js';
 
 const DAYS = [
   ['mon', 'Monday'],
@@ -362,7 +368,7 @@ function renderRecipes(state) {
     ? state.recipes.map(recipeCard).join('')
     : `<div class="card empty-state">
         <h3>Your recipe box is empty</h3>
-        <p>Add a go-to dinner with its ingredients, or scan a photo of a printed or handwritten recipe.</p>
+        <p>Add a go-to dinner with its ingredients, or take a photo of a printed or handwritten recipe.</p>
       </div>`;
   const favoriteRecipes = state.recipes.filter((r) => r.isFavorite === true);
 
@@ -400,11 +406,12 @@ function renderRecipes(state) {
       <div class="row">
         <div>
           <h2>Recipe Library</h2>
-          <div class="muted">Add a dinner by hand, or scan a photo of a printed or handwritten recipe.</div>
+          <div class="muted">Add a dinner by hand, or take a photo of a printed or handwritten recipe.</div>
         </div>
         <div class="recipe-library-actions">
           <button type="button" class="btn sm" data-action="open-add-recipe">${Icons.plus(15)} Add Recipe</button>
-          <button type="button" class="btn accent sm" data-action="scan-recipe-photo">${Icons.camera(15)} Scan Photo</button>
+          <button type="button" class="btn accent sm" data-action="take-recipe-photo">${Icons.camera(15)} Take Photo</button>
+          <button type="button" class="btn ghost sm" data-action="upload-recipe-photo">Upload Photo</button>
         </div>
       </div>
     </div>
@@ -813,6 +820,18 @@ function recipePhotoInput() {
   return document.getElementById('recipe-photo-input');
 }
 
+function recipeCameraFallbackInput() {
+  return document.getElementById('recipe-camera-fallback-input');
+}
+
+function recipeCameraSheetEl() {
+  return document.getElementById('recipe-camera-sheet');
+}
+
+function recipeCameraVideo() {
+  return document.getElementById('recipe-camera-video');
+}
+
 function showRecipeToast(message) {
   const toast = document.getElementById('recipe-toast');
   if (!toast) return;
@@ -845,7 +864,7 @@ function setRecipeScanStatus(busy, message) {
     status.textContent = message || 'Scanning recipe photo…';
   }
   if (form) form.classList.toggle('is-scanning', Boolean(busy));
-  document.querySelectorAll('[data-action="scan-recipe-photo"], [data-action="create-recipe"], [data-action="open-add-recipe"]').forEach((btn) => {
+  document.querySelectorAll('[data-action="scan-recipe-photo"], [data-action="take-recipe-photo"], [data-action="upload-recipe-photo"], [data-action="create-recipe"], [data-action="open-add-recipe"]').forEach((btn) => {
     btn.disabled = Boolean(busy);
   });
 }
@@ -901,7 +920,51 @@ function cancelRecipeScanAndClose() {
   closeRecipeSheet();
 }
 
-function startRecipePhotoPick() {
+let recipeCameraStream = null;
+
+function recipeCameraIsOpen() {
+  const sheet = recipeCameraSheetEl();
+  return Boolean(sheet && !sheet.hidden);
+}
+
+function stopRecipeCamera() {
+  stopMediaStream(recipeCameraStream);
+  recipeCameraStream = null;
+  const video = recipeCameraVideo();
+  if (video) video.srcObject = null;
+}
+
+function showRecipeCameraFallback(message) {
+  const live = document.getElementById('recipe-camera-live');
+  const fallback = document.getElementById('recipe-camera-fallback');
+  const errorEl = document.getElementById('recipe-camera-error');
+  const lead = document.getElementById('recipe-camera-lead');
+  const footer = document.querySelector('#recipe-camera-sheet .recipe-camera-footer');
+  if (live) live.hidden = true;
+  if (fallback) fallback.hidden = false;
+  if (footer) footer.hidden = true;
+  if (errorEl) errorEl.textContent = message;
+  if (lead) lead.textContent = 'The in-app camera could not start. Use the device camera or upload a photo.';
+}
+
+function showRecipeCameraLive() {
+  const live = document.getElementById('recipe-camera-live');
+  const fallback = document.getElementById('recipe-camera-fallback');
+  const lead = document.getElementById('recipe-camera-lead');
+  const footer = document.querySelector('#recipe-camera-sheet .recipe-camera-footer');
+  if (live) live.hidden = false;
+  if (fallback) fallback.hidden = true;
+  if (footer) footer.hidden = false;
+  if (lead) lead.textContent = 'Point the camera at the recipe, then tap Snap Photo.';
+}
+
+function closeRecipeCamera() {
+  stopRecipeCamera();
+  const sheet = recipeCameraSheetEl();
+  if (sheet) sheet.hidden = true;
+}
+
+async function openRecipeCamera() {
   if (recipeScanBusy) return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     const message = 'You appear to be offline. Connect to scan a recipe photo, or add the recipe by hand.';
@@ -912,10 +975,55 @@ function startRecipePhotoPick() {
     showRecipeToast(message);
     return;
   }
+  const sheet = recipeCameraSheetEl();
+  if (!sheet) return;
+  stopRecipeCamera();
+  showRecipeCameraLive();
+  sheet.hidden = false;
+  try {
+    recipeCameraStream = await startRecipeCamera();
+    const video = recipeCameraVideo();
+    if (video) {
+      video.srcObject = recipeCameraStream;
+      const play = video.play && video.play();
+      if (play && typeof play.catch === 'function') play.catch(() => {});
+    }
+  } catch (err) {
+    stopRecipeCamera();
+    showRecipeCameraFallback((err && err.message) || 'Could not open the in-app camera.');
+  }
+}
+
+function startRecipePhotoPick() {
+  openRecipeCamera();
+}
+
+function startRecipePhotoUpload() {
+  if (recipeScanBusy) return;
   const input = recipePhotoInput();
   if (!input) return;
   input.value = '';
   input.click();
+}
+
+function startDeviceCameraFallback() {
+  if (recipeScanBusy) return;
+  const input = recipeCameraFallbackInput();
+  if (!input) return;
+  input.value = '';
+  input.click();
+}
+
+async function snapRecipePhoto() {
+  const video = recipeCameraVideo();
+  try {
+    const canvas = captureVideoFrame(video);
+    const file = await canvasToJpegFile(canvas);
+    closeRecipeCamera();
+    await handleRecipePhotoSelected(file);
+  } catch (err) {
+    showRecipeToast((err && err.message) || 'Could not capture that photo. Try Snap Photo again.');
+  }
 }
 
 function recipeSheetIsOpen() {
@@ -973,6 +1081,8 @@ async function handleRecipePhotoSelected(file) {
     if (token === recipeScanToken) setRecipeScanStatus(false);
     const input = recipePhotoInput();
     if (input) input.value = '';
+    const fallback = recipeCameraFallbackInput();
+    if (fallback) fallback.value = '';
   }
 }
 
@@ -1025,6 +1135,7 @@ function navigate(tab) {
   if (!TABS.includes(tab)) tab = 'plan';
   currentTab = tab;
   closeInviteSheet();
+  closeRecipeCamera();
   cancelRecipeScanAndClose();
   if (location.hash !== `#${tab}`) {
     history.replaceState(null, '', `#${tab}`);
@@ -1033,6 +1144,12 @@ function navigate(tab) {
 }
 
 function handleClick(e) {
+  const cameraSheet = recipeCameraSheetEl();
+  if (cameraSheet && !cameraSheet.hidden && e.target === cameraSheet) {
+    closeRecipeCamera();
+    return;
+  }
+
   const recipeSheet = recipeSheetEl();
   if (recipeSheet && !recipeSheet.hidden && e.target === recipeSheet) {
     cancelRecipeScanAndClose();
@@ -1061,8 +1178,25 @@ function handleClick(e) {
     openRecipeSheet();
     return;
   }
-  if (action === 'scan-recipe-photo' || action === 'retry-recipe-scan') {
+  if (action === 'scan-recipe-photo' || action === 'retry-recipe-scan' || action === 'take-recipe-photo') {
     startRecipePhotoPick();
+    return;
+  }
+  if (action === 'upload-recipe-photo') {
+    closeRecipeCamera();
+    startRecipePhotoUpload();
+    return;
+  }
+  if (action === 'use-device-camera') {
+    startDeviceCameraFallback();
+    return;
+  }
+  if (action === 'close-recipe-camera') {
+    closeRecipeCamera();
+    return;
+  }
+  if (action === 'snap-recipe-photo') {
+    snapRecipePhoto();
     return;
   }
   if (action === 'invite-calendar') {
@@ -1436,7 +1570,9 @@ function bootstrap() {
   const recipeSheet = recipeSheetEl();
   if (recipeSheet) recipeSheet.addEventListener('click', handleClick);
   const scanBtn = document.getElementById('recipe-sheet-scan-btn');
-  if (scanBtn) scanBtn.innerHTML = `${Icons.camera(15)} Scan Photo`;
+  if (scanBtn) scanBtn.innerHTML = `${Icons.camera(15)} Take Photo`;
+  const cameraSheet = recipeCameraSheetEl();
+  if (cameraSheet) cameraSheet.addEventListener('click', handleClick);
   const photoInput = recipePhotoInput();
   if (photoInput) {
     photoInput.addEventListener('change', () => {
@@ -1444,9 +1580,21 @@ function bootstrap() {
       handleRecipePhotoSelected(file);
     });
   }
+  const cameraFallback = recipeCameraFallbackInput();
+  if (cameraFallback) {
+    cameraFallback.addEventListener('change', () => {
+      const file = cameraFallback.files && cameraFallback.files[0];
+      closeRecipeCamera();
+      handleRecipePhotoSelected(file);
+    });
+  }
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeInviteSheet();
+      if (recipeCameraIsOpen()) {
+        closeRecipeCamera();
+        return;
+      }
       cancelRecipeScanAndClose();
     }
   });

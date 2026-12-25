@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node tests/shopping-list-smoke.mjs && node tests/recipe-photo-parse.mjs"
+    "test": "node tests/shopping-list-smoke.mjs && node tests/recipe-photo-parse.mjs && node tests/recipe-camera.mjs"
   }
 }
