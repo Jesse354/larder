@@ -382,14 +382,30 @@ function normalizeMinutes(raw) {
     const hourMatch = raw.match(/(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours)/i);
     const minMatch = raw.match(/(\d+(?:\.\d+)?)\s*(m|min|mins|minute|minutes)?/i);
     let total = 0;
-    if (hourMatch) total += Number(hourMatch[1]) * 60;
-    if (minMatch && !hourMatch) total += Number(minMatch[1]);
-    else if (minMatch && hourMatch && /min/i.test(raw)) total += Number(minMatch[1]);
-    if (total > 0) return Math.min(24 * 60, Math.round(total));
+    let matched = false;
+    if (hourMatch) {
+      total += Number(hourMatch[1]) * 60;
+      matched = true;
+    }
+    if (minMatch && !hourMatch) {
+      total += Number(minMatch[1]);
+      matched = true;
+    } else if (minMatch && hourMatch && /min/i.test(raw)) {
+      total += Number(minMatch[1]);
+      matched = true;
+    }
+    if (matched) return Math.min(24 * 60, Math.max(0, Math.round(total)));
   }
   const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) return null;
+  if (!Number.isFinite(n) || n < 0) return null;
   return Math.min(24 * 60, Math.round(n));
+}
+
+export function coercePrepMinutes(val, fallback = 25) {
+  if (val === '' || val == null) return fallback;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0, Math.round(n));
 }
 
 function looksUnreadable(data) {

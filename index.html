@@ -28,7 +28,7 @@
     <button class="nav-btn" data-tab="settings"><span class="nav-icon"></span><span>Settings</span></button>
   </nav>
 
-  <input id="recipe-photo-input" type="file" accept="image/*" capture="environment" hidden />
+  <input id="recipe-photo-input" type="file" accept="image/*" hidden />
 
   <div id="recipe-sheet" class="sheet-backdrop recipe-sheet" hidden>
     <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="recipe-sheet-title">
@@ -63,10 +63,13 @@
         <textarea id="rec-notes" rows="2" placeholder="Family tip, substitutions, or source"></textarea>
         <label for="rec-tags">Tags (optional, comma separated)</label>
         <input id="rec-tags" placeholder="weeknight, spicy"/>
-        <p id="recipe-form-error" class="location-form-error" hidden></p>
         <div class="recipe-sheet-actions">
-          <button type="button" class="btn ghost" data-action="scan-recipe-photo" id="recipe-sheet-scan-btn">Scan Photo</button>
-          <button type="button" class="btn" data-action="create-recipe">Save Recipe</button>
+          <p id="recipe-form-error" class="location-form-error" hidden></p>
+          <button type="button" class="btn ghost sm" id="recipe-scan-retry" data-action="retry-recipe-scan" hidden>Retry Scan</button>
+          <div class="recipe-sheet-action-row">
+            <button type="button" class="btn ghost" data-action="scan-recipe-photo" id="recipe-sheet-scan-btn">Scan Photo</button>
+            <button type="button" class="btn" data-action="create-recipe">Save Recipe</button>
+          </div>
         </div>
       </div>
     </div>

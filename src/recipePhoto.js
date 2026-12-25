@@ -1,6 +1,7 @@
 // Client-side recipe photo capture: compress, then parse via the background Worker.
 
 import {
+  coercePrepMinutes,
   formatIngredientLines,
   formatInstructionLines,
   normalizeParsedRecipe,
@@ -11,6 +12,26 @@ export const RECIPE_PARSE_ENDPOINT = 'https://larder.curtis-jesse22.workers.dev/
 export const MAX_IMAGE_SIDE = 1400;
 export const JPEG_QUALITY = 0.82;
 export const MIN_IMAGE_PIXELS = 512;
+export const RECIPE_PARSE_TIMEOUT_MS = 30000;
+
+let activeScanController = null;
+
+export function abortRecipeScan() {
+  if (activeScanController) {
+    activeScanController.abort();
+    activeScanController = null;
+  }
+}
+
+export function recipeScanErrorMessage(err) {
+  if (!err) return 'Could not scan that recipe photo. Try a clearer picture, or add the recipe by hand.';
+  if (err.name === 'AbortError' || err.code === 'SCAN_TIMEOUT') {
+    return err.code === 'SCAN_CANCELED'
+      ? 'Scan canceled.'
+      : 'Recipe scan timed out. Check your connection and try again.';
+  }
+  return err.message ? String(err.message) : 'Could not scan that recipe photo. Try a clearer picture, or add the recipe by hand.';
+}
 
 function loadImageElement(file) {
   return new Promise((resolve, reject) => {
@@ -93,15 +114,36 @@ export async function parseRecipePhoto(imageDataUrl) {
   const checked = validateImageDataUrl(imageDataUrl);
   if (!checked.ok) throw new Error(checked.error);
 
+  abortRecipeScan();
+  const controller = new AbortController();
+  activeScanController = controller;
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, RECIPE_PARSE_TIMEOUT_MS);
+
   let resp;
   try {
     resp = await fetch(RECIPE_PARSE_ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ imageDataUrl: checked.dataUrl })
+      body: JSON.stringify({ imageDataUrl: checked.dataUrl }),
+      signal: controller.signal
     });
-  } catch (_) {
+  } catch (err) {
+    if ((err && err.name === 'AbortError') || timedOut) {
+      const timeoutErr = new Error(timedOut
+        ? 'Recipe scan timed out. Check your connection and try again.'
+        : 'Scan canceled.');
+      timeoutErr.name = 'AbortError';
+      timeoutErr.code = timedOut ? 'SCAN_TIMEOUT' : 'SCAN_CANCELED';
+      throw timeoutErr;
+    }
     throw new Error('Could not scan that recipe photo right now. Check your connection and try again.');
+  } finally {
+    clearTimeout(timer);
+    if (activeScanController === controller) activeScanController = null;
   }
 
   let data = null;
@@ -131,7 +173,7 @@ export function recipeToEditorFields(recipe) {
   return {
     name: next.name || '',
     servings: next.servings || 4,
-    prepMinutes: next.prepMinutes || 25,
+    prepMinutes: coercePrepMinutes(next.prepMinutes, 25),
     cookMinutes: next.cookMinutes || '',
     ingredients: formatIngredientLines(next.ingredients),
     instructions: formatInstructionLines(next.instructions),

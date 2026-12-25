@@ -444,8 +444,8 @@ label {
   flex-wrap: wrap;
   justify-content: flex-end;
 }
-.recipe-sheet { z-index: 60; }
-.recipe-sheet .sheet-panel { padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)); }
+.recipe-sheet { z-index: 75; }
+.recipe-sheet .sheet-panel { padding-bottom: 0; }
 .recipe-meta-row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -453,15 +453,23 @@ label {
 }
 .recipe-sheet-actions {
   display: flex;
+  flex-direction: column;
   gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 14px;
+  margin: 14px -18px 0;
   position: sticky;
   bottom: 0;
-  padding-top: 8px;
+  padding: 8px 18px calc(16px + env(safe-area-inset-bottom, 0px));
   background: var(--surface);
+  box-shadow: 0 -10px 18px rgba(35, 42, 36, 0.06);
 }
-.recipe-sheet-actions .btn { flex: 1 1 140px; }
+.recipe-sheet-action-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.recipe-sheet-action-row .btn { flex: 1 1 140px; }
+#recipe-scan-retry[hidden] { display: none; }
+.recipe-sheet-actions .location-form-error { margin: 0; }
 .recipe-scan-status {
   margin: 8px 0 12px;
   padding: 10px 12px;
