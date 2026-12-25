@@ -11,6 +11,7 @@ Larder is a mobile-first, offline-first meal planning, pantry check, and live gr
 1. **Recipes & Weekly Meal Planner**
    - Start with an empty recipe book, pantry, shopping list, and meal plan, then add your own dinners.
    - Save recipes with structured ingredients (quantity, unit, and grocery category).
+   - Scan a photo of a printed or handwritten recipe to pre-fill the Add Recipe form, then review and save it.
    - Assign meals across the week and invite someone to the meal calendar by text, email, or a standard `.ics` file they can import into Apple Calendar, Google Calendar, or Outlook.
 
 2. **Smart Pantry Check**
@@ -55,7 +56,7 @@ python3 -m http.server 8080
 
 Then open `http://localhost:8080` in your browser (or on your phone over local Wi-Fi).
 
-Location-based tax lookup uses the deployed worker at `https://larder.curtis-jesse22.workers.dev/tax-rate`. If lookup fails, set the sales tax rate manually in Settings. See `workers/tax-lookup/README.md` for worker deploy notes.
+Location-based tax lookup uses the deployed worker at `https://larder.curtis-jesse22.workers.dev/tax-rate`. Recipe photo scanning uses `https://larder.curtis-jesse22.workers.dev/parse-recipe`. If lookup or scanning fails, set the sales tax rate manually in Settings or add the recipe by hand. See `workers/tax-lookup/README.md` for worker deploy notes.
 
 ## Packaging for Mobile (Future Roadmap)
 

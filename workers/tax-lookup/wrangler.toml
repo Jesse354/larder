@@ -4,6 +4,8 @@ compatibility_date = "2026-01-01"
 
 [vars]
 XAI_MODEL = "grok-4-fast-non-reasoning"
+XAI_VISION_MODEL = "grok-4.3"
 
 [previews.vars]
 XAI_MODEL = "grok-4-fast-non-reasoning"
+XAI_VISION_MODEL = "grok-4.3"

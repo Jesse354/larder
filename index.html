@@ -28,6 +28,52 @@
     <button class="nav-btn" data-tab="settings"><span class="nav-icon"></span><span>Settings</span></button>
   </nav>
 
+  <input id="recipe-photo-input" type="file" accept="image/*" capture="environment" hidden />
+
+  <div id="recipe-sheet" class="sheet-backdrop recipe-sheet" hidden>
+    <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="recipe-sheet-title">
+      <div class="invite-sheet-head">
+        <h2 id="recipe-sheet-title">Add Recipe</h2>
+        <button type="button" class="btn ghost sm" data-action="close-recipe-sheet" aria-label="Close add recipe">Close</button>
+      </div>
+      <p class="muted" id="recipe-sheet-lead">Review the details, then save this recipe to your library.</p>
+      <div id="recipe-scan-status" class="recipe-scan-status" hidden role="status">Scanning recipe photo…</div>
+      <div id="recipe-sheet-form">
+        <label for="rec-name">Recipe Name</label>
+        <input id="rec-name" placeholder="e.g., Chicken Stir Fry"/>
+        <div class="recipe-meta-row">
+          <div>
+            <label for="rec-servings">Servings</label>
+            <input id="rec-servings" type="number" inputmode="numeric" min="1" max="48" value="4"/>
+          </div>
+          <div>
+            <label for="rec-prep">Prep (min)</label>
+            <input id="rec-prep" type="number" inputmode="numeric" min="0" max="1440" value="25"/>
+          </div>
+          <div>
+            <label for="rec-cook">Cook (min)</label>
+            <input id="rec-cook" type="number" inputmode="numeric" min="0" max="1440" placeholder="optional"/>
+          </div>
+        </div>
+        <label for="rec-ings">Ingredients (one per line: qty unit name)</label>
+        <textarea id="rec-ings" rows="5" placeholder="1 lb Chicken breast&#10;2 cup Broccoli&#10;3 tbsp Soy sauce"></textarea>
+        <label for="rec-steps">Instructions (one step per line)</label>
+        <textarea id="rec-steps" rows="4" placeholder="1. Slice the chicken&#10;2. Stir-fry with broccoli&#10;3. Finish with soy sauce"></textarea>
+        <label for="rec-notes">Notes (optional)</label>
+        <textarea id="rec-notes" rows="2" placeholder="Family tip, substitutions, or source"></textarea>
+        <label for="rec-tags">Tags (optional, comma separated)</label>
+        <input id="rec-tags" placeholder="weeknight, spicy"/>
+        <p id="recipe-form-error" class="location-form-error" hidden></p>
+        <div class="recipe-sheet-actions">
+          <button type="button" class="btn ghost" data-action="scan-recipe-photo" id="recipe-sheet-scan-btn">Scan Photo</button>
+          <button type="button" class="btn" data-action="create-recipe">Save Recipe</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="recipe-toast" class="tax-toast" hidden role="status"></div>
+
   <div id="invite-sheet" class="sheet-backdrop" hidden>
     <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="invite-sheet-title">
       <div class="invite-sheet-head">
