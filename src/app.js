@@ -6,6 +6,15 @@ import {
 } from './ics.js';
 import { diffMealPlanAgainstPantry, computeRecipeAvailability, suggestRecipesFromPantry } from './pantryDiff.js';
 import {
+  isIngredientInPantry,
+  isIngredientOnShoppingList,
+  addIngredientToPantry,
+  addIngredientToShoppingList,
+  recipeIngredientEntries,
+  applyPostCookRestock,
+  markRecipeMade
+} from './pantryQuickFill.js';
+import {
   AISLE_CATEGORIES,
   isTaxVerificationDue,
   markTaxVerified,
@@ -81,6 +90,8 @@ let shopRenderLock = false;
 let recipeScanBusy = false;
 let recipeScanToken = 0;
 let recipeToastTimer = 0;
+let restockRecipeId = null;
+let restockStep = 'ask'; // 'ask' | 'checklist'
 
 /** Day "Add to Plan" targets: the chosen day, or the first day with no meals (else Monday). */
 function resolveSuggestDay(state) {
@@ -188,9 +199,12 @@ function renderPlan(state) {
     const ids = (state.mealPlan.days && state.mealPlan.days[key]) || [];
     const items = ids.map((id, idx) => {
       const r = recipeMap.get(id);
-      return `<div class="list-item">
+      return `<div class="list-item plan-meal-row">
         <span>${esc(r ? r.name : id)}</span>
-        <button class="btn ghost sm" data-action="remove-meal" data-day="${key}" data-idx="${idx}">Remove</button>
+        <div class="plan-meal-actions">
+          ${r ? `<button type="button" class="btn accent recipe-made-btn" data-action="mark-made" data-id="${esc(r.id)}">Made This</button>` : ''}
+          <button class="btn ghost sm" data-action="remove-meal" data-day="${key}" data-idx="${idx}">Remove</button>
+        </div>
       </div>`;
     }).join('') || `<p class="muted">No meal planned yet.</p>`;
 
@@ -335,10 +349,46 @@ function renderTestKitchen(state) {
   '</div>' + cards;
 }
 
+function formatRecipeIngredient(ingredient) {
+  return [ingredient.qty, ingredient.unit, ingredient.name].filter((v) => v !== '' && v != null).join(' ');
+}
+
+function renderRecipeIngredientRows(recipe, state) {
+  const entries = recipeIngredientEntries(recipe);
+  if (!entries.length) return `<p class="muted recipe-ings-empty">No ingredients listed.</p>`;
+
+  const rows = entries.map(({ ingredient, idx }) => {
+    const inPantry = isIngredientInPantry(ingredient, state.pantry);
+    const onList = isIngredientOnShoppingList(ingredient, state.shoppingList);
+    const label = formatRecipeIngredient(ingredient);
+    if (inPantry) {
+      return `<li class="recipe-ing-row is-in-pantry">
+        <div class="recipe-ing-main">
+          <span class="recipe-ing-label">${esc(label)}</span>
+          <span class="avail-badge ready">In pantry</span>
+        </div>
+      </li>`;
+    }
+    const shopBtn = onList
+      ? `<span class="recipe-ing-status" role="status">On shopping list</span>`
+      : `<button type="button" class="btn recipe-ing-btn" data-action="ing-add-shop" data-id="${esc(recipe.id)}" data-idx="${idx}">Add to shopping list</button>`;
+    return `<li class="recipe-ing-row is-missing">
+      <div class="recipe-ing-main">
+        <span class="recipe-ing-label">${esc(label)}</span>
+      </div>
+      <div class="recipe-ing-actions">
+        ${shopBtn}
+        <button type="button" class="btn ghost recipe-ing-btn" data-action="ing-add-pantry" data-id="${esc(recipe.id)}" data-idx="${idx}">Already in pantry</button>
+      </div>
+    </li>`;
+  }).join('');
+
+  return `<ul class="recipe-ing-list">${rows}</ul>`;
+}
+
 function renderRecipes(state) {
   const recipeCard = (r) => {
     const avail = computeRecipeAvailability(r, state.pantry);
-    const ingText = (r.ingredients || []).map((i) => `${i.qty} ${i.unit} ${i.name}`).join(', ');
     const prepLabel = r.prepMinutes === '' || r.prepMinutes == null ? 20 : r.prepMinutes;
     const timeBits = [`${esc(r.servings || 4)} servings`, `${esc(prepLabel)} min prep`];
     if (Number(r.cookMinutes) > 0) timeBits.push(`${esc(r.cookMinutes)} min cook`);
@@ -347,7 +397,7 @@ function renderRecipes(state) {
       ? `<ol class="recipe-steps">${steps.slice(0, 4).map((step) => `<li>${esc(step)}</li>`).join('')}${steps.length > 4 ? `<li class="muted">+${steps.length - 4} more step(s)</li>` : ''}</ol>`
       : '';
     const notesText = r.notes ? `<p class="muted recipe-notes">${esc(r.notes)}</p>` : '';
-    return `<div class="card">
+    return `<div class="card recipe-card">
       <div class="row">
         <h3>${esc(r.name)}</h3>
         <div class="row recipe-head-actions">
@@ -356,10 +406,11 @@ function renderRecipes(state) {
         </div>
       </div>
       <div class="muted">${timeBits.join(' · ')}</div>
-      <p style="margin:8px 0;font-size:.9rem">${esc(ingText || 'No ingredients listed.')}</p>
+      ${renderRecipeIngredientRows(r, state)}
       ${stepText}
       ${notesText}
-      <div class="row">
+      <div class="row recipe-card-actions">
+        <button type="button" class="btn accent recipe-made-btn" data-action="mark-made" data-id="${esc(r.id)}">Made This</button>
         <button class="btn ghost sm" data-action="delete-recipe" data-id="${esc(r.id)}">${Icons.trash(14)} Delete</button>
       </div>
     </div>`;
@@ -1086,6 +1137,115 @@ async function handleRecipePhotoSelected(file) {
   }
 }
 
+function restockSheetEl() {
+  return document.getElementById('restock-sheet');
+}
+
+function restockSheetIsOpen() {
+  const sheet = restockSheetEl();
+  return Boolean(sheet && !sheet.hidden);
+}
+
+function findRecipeById(recipeId) {
+  return (LarderStore.getState().recipes || []).find((r) => r && r.id === recipeId) || null;
+}
+
+function findRecipeIngredient(recipeId, idx) {
+  const recipe = findRecipeById(recipeId);
+  if (!recipe || !Array.isArray(recipe.ingredients)) return { recipe: null, ingredient: null };
+  const ingredient = recipe.ingredients[Number(idx)] || null;
+  return { recipe, ingredient };
+}
+
+function closeRestockSheet() {
+  const sheet = restockSheetEl();
+  if (sheet) sheet.hidden = true;
+  restockRecipeId = null;
+  restockStep = 'ask';
+}
+
+function renderRestockChecklist(recipe) {
+  const list = document.getElementById('restock-checklist-items');
+  if (!list) return;
+  const rows = recipeIngredientEntries(recipe).map(({ ingredient, idx }) => {
+    const label = formatRecipeIngredient(ingredient);
+    return `<label class="restock-check-row">
+      <input type="checkbox" data-restock-idx="${idx}" />
+      <span>${esc(label)}</span>
+    </label>`;
+  }).join('') || `<p class="muted">This recipe has no ingredients listed.</p>`;
+  list.innerHTML = rows;
+}
+
+function paintRestockSheet() {
+  const recipe = findRecipeById(restockRecipeId);
+  const ask = document.getElementById('restock-ask');
+  const checklist = document.getElementById('restock-checklist');
+  const title = document.getElementById('restock-sheet-title');
+  const lead = document.getElementById('restock-sheet-lead');
+  if (!recipe) {
+    closeRestockSheet();
+    return;
+  }
+  if (title) title.textContent = 'Did you use the rest of any ingredients?';
+  if (lead) lead.textContent = `After making ${recipe.name}`;
+  if (ask) ask.hidden = restockStep !== 'ask';
+  if (checklist) checklist.hidden = restockStep !== 'checklist';
+  if (restockStep === 'checklist') renderRestockChecklist(recipe);
+}
+
+function openRestockSheet(recipeId) {
+  const recipe = findRecipeById(recipeId);
+  const sheet = restockSheetEl();
+  if (!recipe || !sheet) return;
+  restockRecipeId = recipe.id;
+  restockStep = 'ask';
+  paintRestockSheet();
+  sheet.hidden = false;
+  const noBtn = document.getElementById('restock-no');
+  if (noBtn) noBtn.focus();
+}
+
+function markDishMade(recipeId) {
+  const recipe = findRecipeById(recipeId);
+  if (!recipe) return;
+  LarderStore.update((s) => {
+    const target = (s.recipes || []).find((r) => r.id === recipeId);
+    if (target) markRecipeMade(target);
+  });
+  openRestockSheet(recipeId);
+}
+
+function confirmRestockChecklist() {
+  const recipe = findRecipeById(restockRecipeId);
+  if (!recipe) {
+    closeRestockSheet();
+    return;
+  }
+  const checked = Array.from(document.querySelectorAll('#restock-checklist-items input[data-restock-idx]:checked'))
+    .map((el) => Number(el.getAttribute('data-restock-idx')))
+    .filter((idx) => Number.isInteger(idx) && idx >= 0);
+
+  let result = { addedCount: 0, alreadyListedCount: 0, checkedCount: 0 };
+  if (checked.length) {
+    LarderStore.update((s) => {
+      result = applyPostCookRestock(s, recipe, checked);
+    });
+  }
+  closeRestockSheet();
+  if (!checked.length) {
+    showRecipeToast('No ingredients added. Your pantry and shopping list are unchanged.');
+    return;
+  }
+  if (result.addedCount && result.alreadyListedCount) {
+    showRecipeToast(`Added ${result.addedCount} ingredient(s) to your shopping list. ${result.alreadyListedCount} already listed.`);
+  } else if (result.addedCount) {
+    showRecipeToast(`Added ${result.addedCount} ingredient(s) to your shopping list.`);
+  } else {
+    showRecipeToast('Those ingredients are already on your shopping list.');
+  }
+}
+
 function inviteSheetEl() {
   return document.getElementById('invite-sheet');
 }
@@ -1135,6 +1295,7 @@ function navigate(tab) {
   if (!TABS.includes(tab)) tab = 'plan';
   currentTab = tab;
   closeInviteSheet();
+  closeRestockSheet();
   closeRecipeCamera();
   cancelRecipeScanAndClose();
   if (location.hash !== `#${tab}`) {
@@ -1156,6 +1317,12 @@ function handleClick(e) {
     return;
   }
 
+  const restockSheet = restockSheetEl();
+  if (restockSheet && !restockSheet.hidden && e.target === restockSheet) {
+    closeRestockSheet();
+    return;
+  }
+
   const sheet = inviteSheetEl();
   if (sheet && !sheet.hidden && e.target === sheet) {
     closeInviteSheet();
@@ -1168,6 +1335,50 @@ function handleClick(e) {
 
   if (action === 'close-invite') {
     closeInviteSheet();
+    return;
+  }
+  if (action === 'close-restock') {
+    closeRestockSheet();
+    return;
+  }
+  if (action === 'restock-no') {
+    closeRestockSheet();
+    return;
+  }
+  if (action === 'restock-yes') {
+    restockStep = 'checklist';
+    paintRestockSheet();
+    return;
+  }
+  if (action === 'restock-confirm') {
+    confirmRestockChecklist();
+    return;
+  }
+  if (action === 'mark-made') {
+    markDishMade(btn.dataset.id);
+    return;
+  }
+  if (action === 'ing-add-shop') {
+    const { recipe, ingredient } = findRecipeIngredient(btn.dataset.id, btn.dataset.idx);
+    if (!recipe || !ingredient) return;
+    let result = { added: false, alreadyPresent: false };
+    LarderStore.update((s) => {
+      result = addIngredientToShoppingList(s.shoppingList, ingredient, recipe.name);
+      s.shoppingList = result.items;
+    });
+    showRecipeToast(result.alreadyPresent
+      ? `${ingredient.name} is already on your shopping list.`
+      : `Added ${ingredient.name} to your shopping list.`);
+    return;
+  }
+  if (action === 'ing-add-pantry') {
+    const { recipe, ingredient } = findRecipeIngredient(btn.dataset.id, btn.dataset.idx);
+    if (!recipe || !ingredient) return;
+    LarderStore.update((s) => {
+      const result = addIngredientToPantry(s.pantry, ingredient, (prefix) => LarderStore.uid(prefix));
+      s.pantry = result.pantry;
+    });
+    showRecipeToast(`Marked ${ingredient.name} as already in your pantry.`);
     return;
   }
   if (action === 'close-recipe-sheet') {
@@ -1567,6 +1778,8 @@ function bootstrap() {
   fillInviteIcons();
   const sheet = inviteSheetEl();
   if (sheet) sheet.addEventListener('click', handleClick);
+  const restockSheet = restockSheetEl();
+  if (restockSheet) restockSheet.addEventListener('click', handleClick);
   const recipeSheet = recipeSheetEl();
   if (recipeSheet) recipeSheet.addEventListener('click', handleClick);
   const scanBtn = document.getElementById('recipe-sheet-scan-btn');
@@ -1591,6 +1804,10 @@ function bootstrap() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeInviteSheet();
+      if (restockSheetIsOpen()) {
+        closeRestockSheet();
+        return;
+      }
       if (recipeCameraIsOpen()) {
         closeRecipeCamera();
         return;

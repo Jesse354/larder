@@ -489,6 +489,123 @@ label {
   font-size: 0.88rem;
 }
 .recipe-notes { margin: 0 0 8px; }
+.recipe-ings-empty { margin: 8px 0; }
+.recipe-ing-list {
+  list-style: none;
+  margin: 10px 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.recipe-ing-row {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--surface);
+}
+.recipe-ing-row.is-in-pantry {
+  background: #e6f2ea;
+  border-color: #c5ddcf;
+}
+.recipe-ing-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.recipe-ing-label {
+  font-size: 0.92rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.recipe-ing-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.recipe-ing-btn,
+.recipe-made-btn,
+.restock-choice-btn,
+.restock-confirm-btn {
+  min-height: 44px;
+  width: 100%;
+  padding: 10px 14px;
+  font-size: 0.9rem;
+}
+.recipe-ing-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #e6f2ea;
+  color: var(--success);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+.recipe-card-actions {
+  justify-content: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+}
+.recipe-card-actions .recipe-made-btn { width: auto; flex: 1 1 140px; }
+.plan-meal-row { align-items: flex-start; }
+.plan-meal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.plan-meal-actions .recipe-made-btn { width: auto; min-width: 112px; }
+.restock-sheet { z-index: 78; }
+.restock-ask {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 14px;
+}
+.restock-checklist-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+}
+.restock-check-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+}
+.restock-check-row input {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+}
+.restock-confirm-btn { margin-top: 4px; }
+#restock-ask[hidden],
+#restock-checklist[hidden] { display: none; }
+
+@media (min-width: 560px) {
+  .recipe-ing-actions {
+    flex-direction: row;
+  }
+  .recipe-ing-btn,
+  .recipe-ing-status { width: auto; flex: 1 1 0; }
+  .plan-meal-row { align-items: center; }
+  .plan-meal-actions { flex-direction: row; align-items: center; }
+}
 #recipe-photo-input,
 #recipe-camera-fallback-input { display: none; }
 .recipe-camera-sheet { z-index: 85; }

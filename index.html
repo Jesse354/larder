@@ -105,6 +105,25 @@
 
   <div id="recipe-toast" class="tax-toast" hidden role="status"></div>
 
+  <div id="restock-sheet" class="sheet-backdrop restock-sheet" hidden>
+    <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="restock-sheet-title">
+      <div class="invite-sheet-head">
+        <h2 id="restock-sheet-title">Did you use the rest of any ingredients?</h2>
+        <button type="button" class="btn ghost sm" data-action="close-restock" aria-label="Close restock prompt">Close</button>
+      </div>
+      <p class="muted" id="restock-sheet-lead">After making this dish</p>
+      <div id="restock-ask" class="restock-ask">
+        <button type="button" class="btn ghost restock-choice-btn" id="restock-no" data-action="restock-no">No</button>
+        <button type="button" class="btn accent restock-choice-btn" data-action="restock-yes">Yes</button>
+      </div>
+      <div id="restock-checklist" hidden>
+        <p class="muted">Check every ingredient you finished. Checked items go on the shopping list and leave the pantry.</p>
+        <div id="restock-checklist-items" class="restock-checklist-items"></div>
+        <button type="button" class="btn accent restock-confirm-btn" data-action="restock-confirm">Add checked to shopping list</button>
+      </div>
+    </div>
+  </div>
+
   <div id="invite-sheet" class="sheet-backdrop" hidden>
     <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="invite-sheet-title">
       <div class="invite-sheet-head">

@@ -13,10 +13,12 @@ Larder is a mobile-first, offline-first meal planning, pantry check, and live gr
    - Save recipes with structured ingredients (quantity, unit, and grocery category).
    - Take a photo of a printed or handwritten recipe with the in-app camera, or upload an existing photo, to pre-fill the Add Recipe form.
    - Assign meals across the week and invite someone to the meal calendar by text, email, or a standard `.ics` file they can import into Apple Calendar, Google Calendar, or Outlook.
+   - Missing ingredients on a recipe card can be added to the shopping list or marked already in the pantry. After cooking, **Made This** asks whether you used up any ingredients so they can be restocked.
 
 2. **Smart Pantry Check**
    - Track what's already on hand in your kitchen.
    - Planning meals aggregates every required ingredient, compares it against your pantry stock, and sends **only what's missing** to your shopping list.
+   - Recipe cards use the same pantry matching, so casing and plurals stay consistent when you tap **Already in pantry**.
 
 3. **Shopping List & Live Cart Tracker (with Sales Tax)**
    - Check off items as you toss them into the cart and enter prices on the fly.
