@@ -1,4 +1,4 @@
-const CACHE_NAME = 'larder-app-v0.1.13';
+const CACHE_NAME = 'larder-app-v0.1.14';
 const APP_SHELL = [
   './',
   './index.html',
@@ -11,6 +11,7 @@ const APP_SHELL = [
   './icons/icon-512.png',
   './src/units.js',
   './src/pantryDiff.js',
+  './src/pantryQuickFill.js',
   './src/cartTax.js',
   './src/currencyInput.js',
   './src/icons.js',

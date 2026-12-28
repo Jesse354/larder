@@ -214,6 +214,9 @@ export function normalizeState(st) {
     if (r && typeof r === 'object' && typeof r.isFavorite !== 'boolean') {
       r.isFavorite = false;
     }
+    if (r && typeof r === 'object' && r.madeCount != null && !Number.isFinite(Number(r.madeCount))) {
+      r.madeCount = 0;
+    }
   }
   clearStarterSeedOnce(st);
   return st;
